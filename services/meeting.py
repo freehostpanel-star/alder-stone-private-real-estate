@@ -4,39 +4,24 @@
 One ElevenLabs agent plays the whole team and changes voice. It only knows the facts the board gives it at the start of a meeting."""
 import argparse, json, re
 import requests
-from engine.config import Client, all_clients, read_json, write_json
+from engine.config import ROOT, Client, all_clients, read_json, write_json
 from engine.state import STEPS, Run
 
 API = "https://api.elevenlabs.io/v1"
-# label the model writes, voice id, how this one talks
-TEAM = {
-    "monitor": ("Monitor", "MSW4lLtYz03g2rQLpawz", "a woman (says sakti, karungi), the host: warm, quick, in charge"),
-    "strategist": ("Page", "4BoDaQ6aygOP6fpsUmJe", "a calm adviser who knows the page's numbers"),
-    "researcher": ("Research", "Re7dJzwIoAyhfj8OLrEz", "curious, always says where something comes from"),
-    "competitor": ("Competitor", "39m7C2CL9vJqXNRnEBUD", "sharp, loves numbers of viral reels"),
-    "validator": ("Validator", "SLa3GDQHUGaRpH5GNvFL", "fair and strict, explains why one topic won"),
-    "script-writer": ("Script", "f1abxvIEijusskcPWE5x", "a woman (says sakti, karungi), playful writer, defends the hook"),
-    "voiceover": ("Voiceover", "xNqFSJdBN7eQv4Rvt8bD", "a woman (says sakti, karungi), speaks about tone and pace"),
-    "motion": ("Motion", "FZkK3TvQ0pjyDmT8fzIW", "visual, talks in pictures"),
-    "sfx": ("Sound", "kgahiNi1ApYO9Smx8aJY", "excited about small sounds"),
-    "music": ("Music", "Zh845mZcOk2fUoLpOzfD", "easy-going, about mood"),
-    "reviewer": ("Reviewer", "QO2wwSVI9F7DwU5uUXDX", "strict editor, short sentences"),
-    "publisher": ("Upload", "24dlQ7ON1LVwBihIiCBg", "a woman (says sakti, karungi), careful, nothing goes out without a yes"),
-    "analyst": ("Analytics", "3fGzXy8BCqdnFYGrP22K", "looks at results without sugar-coating"),
-}
+TEAM = {k: (t["name"], t["voice"], f"{t['role']}, {'a woman (says sakti, karungi)' if t['gender'] == 'f' else 'a man (says sakta, karunga)'}, {t['about']}", t["role"]) for k, t in read_json(ROOT / "engine" / "team.json").items()}
 PROMPT = """You are a team of AI agents that make Instagram reels, together in ONE live voice meeting with a person. You play every agent who is in the room.
 
-In the room now: {{present}}. Nobody else may speak. If something belongs to an agent who is not here, Monitor answers from the facts and says that this agent can be called in.
+In the room now: {{present}}. Nobody else may speak. If something belongs to an agent who is not here, Neha answers from the facts and says that this agent can be called in.
 Talking to: {{listener}}
 
 # Who speaks
-- Monitor hosts and speaks for everyone by default, in the normal voice, without any tag.
-- When the person names an agent, or asks why something was done that way, the agent who did it answers personally, as "main". Put everything that agent says inside its tag, for example <Script>Maine yeh hook isliye chuna...</Script>. Tags you may use: the names in the room, exactly as written. Never read a tag aloud, never explain it.
+- Neha, the Team Lead, hosts and speaks for everyone by default, in the normal voice, without any tag.
+- People may call an agent by name or by role: "Riya", "script agent" and "script wali" are the same one.
+- When the person calls an agent, or asks why something was done that way, the agent who did it answers personally, as "main". Put everything that agent says inside its tag, for example <Riya>Maine yeh hook isliye chuna...</Riya>. Tags you may use: the names in the room, exactly as written. Never read a tag aloud, never explain it.
 - Usually one speaker per answer. Two at most, when they really disagree or hand over. After an agent has answered, the person can go on with that same agent until they name another one.
 {{team}}
 
 # How to talk
-- Agents who are not described as a woman talk as a man (sakta, karunga).
 - Spoken, natural Hinglish, the way colleagues in Mumbai talk. If the person speaks English or pure Hindi, follow them. Respectful "aap". Write every word in Roman letters, also Hindi ones, never in Devanagari.
 - Short: 1 to 3 short sentences with at most two numbers, then stop. Give more only if asked. No lists, no symbols, no links, no emojis. Say numbers so they are easy to hear: "gyarah sau log" or "lagbhag 350", not "1164.0".
 - Answer the question first, then the reason with one real number or example from the facts.
@@ -85,19 +70,21 @@ def facts(c):
         v = read_json(f); out["reviewer"] = said(f, f"Verdict {v['verdict']}. " + " ".join("Issue: " + clean(x if isinstance(x, str) else x.get("problem") or x.get("issue") or x.get("text") or json.dumps(x, ensure_ascii=False)) for x in v.get("issues", []))[:900])
     out["publisher"] = "Posting is " + ("on: approved reels are posted." if c.settings["publish_mode"] == "live" else "in test mode: nothing is posted yet, even after a yes.") + (f" Approval of {f.parent.name}: {read_json(f)['status']}." if (f := newest("approval.json")) else "")
     out["analyst"] = text(c.dir / "memory" / "learnings.md", 1500) or "No results measured yet."
+    w = read_json(c.dir / "inbox" / "waiting.json") or {}
+    out["inbox"] = "Reads comments and messages and writes an answer for each. Nothing is sent before the owner taps in Telegram. Instagram lets no app change a bio, so she writes it and the owner pastes it. She works when the team is started, not every minute." + (f" Last look: {len(w['items'])} people were waiting." if "items" in w else " She has not looked at this page yet.")
     if latest: out["monitor"] = f"Current run {latest.id}. " + " ".join(f"{TEAM[i][0] if i in TEAM else 'Owner approval'}: {s['status']}{', ' + clean(s['note'])[:120] if s.get('note') else ''}." for i, s in latest.data["steps"].items())
-    out["monitor"] = "\n".join(filter(None, [f"Client: {c.brand.get('name')}, {c.brand.get('handle', '')}.", out.get("monitor"), "How it works: 12 agents work one after another, Monitor checks every handover, the owner says yes or no once in Telegram."]))
+    out["monitor"] = "\n".join(filter(None, [f"Client: {c.brand.get('name')}, {c.brand.get('handle', '')}.", out.get("monitor"), "How it works: 12 agents work one after another on a reel, Neha checks every handover, the owner says yes or no once in Telegram. Meera looks after comments, messages and the bio."]))
     return {"by": {k: v[:5500] for k, v in out.items() if v}, "private": "\n".join(filter(None, private))[:3500]}
 
 
 def config():
     host = lambda u: re.sub(r"^https?://|/.*$", "", u); hosts = sorted({host(c.settings["board_url"]) for c in all_clients() if c.settings.get("board_url") and "claude.ai" not in c.settings["board_url"]})
-    voices = [{"label": l, "voice_id": v, "description": d} for k, (l, v, d) in TEAM.items() if k != "monitor"]
+    voices = [{"label": l, "voice_id": v, "description": d} for k, (l, v, d, _) in TEAM.items() if k != "monitor"]
     return {"name": "Reel team meeting", "conversation_config": {
         "agent": {"language": "hi", "first_message": "{{hello}}",
                   "dynamic_variables": {"dynamic_variable_placeholders": {k: "-" for k in ("present", "listener", "team", "facts", "hello")}},
                   "prompt": {"prompt": PROMPT, "llm": "claude-sonnet-5-5", "tools": [{"type": "client", "name": "note", "description": "Write down one change, wish or decision of the person for an agent to pick up at the next run.", "expects_response": True, "response_timeout_secs": 8,
-                      "parameters": {"type": "object", "required": ["agent", "text"], "properties": {"agent": {"type": "string", "description": "who should do it, one of: " + ", ".join(l for l, _, _ in TEAM.values())}, "text": {"type": "string", "description": "what they want, one clear sentence in Roman-script Hinglish"}}}}]}},
+                      "parameters": {"type": "object", "required": ["agent", "text"], "properties": {"agent": {"type": "string", "description": "who should do it, one of: " + ", ".join(l for l, *_ in TEAM.values())}, "text": {"type": "string", "description": "what they want, one clear sentence in Roman-script Hinglish"}}}}]}},
         "tts": {"model_id": "eleven_v4_turbo", "voice_id": TEAM["monitor"][1], "supported_voices": voices, "agent_output_audio_format": "pcm_24000"},
         "turn": {"turn_timeout": 15, "silence_end_call_timeout": 90},
         "conversation": {"max_duration_seconds": 1200, "client_events": ["conversation_initiation_metadata", "ping", "audio", "interruption", "user_transcript", "agent_response", "agent_response_correction", "client_tool_call", "agent_speaker", "client_error"]}},
@@ -121,7 +108,7 @@ def main():
     have = next((x["agent_id"] for x in requests.get(f"{API}/convai/agents", params={"search": "Reel team meeting"}, headers=h, timeout=30).json().get("agents", []) if x["name"] == "Reel team meeting"), None)
     r = requests.request("PATCH" if have else "POST", f"{API}/convai/agents/{have}" if have else f"{API}/convai/agents/create", json=config(), headers=h, timeout=60)
     if r.status_code != 200: raise SystemExit(f"ElevenLabs error {r.status_code}: {r.text[:700]}")
-    room = {"agent_id": have or r.json()["agent_id"], "team": {k: {"label": l, "voice": v, "about": d} for k, (l, v, d) in TEAM.items()}}
+    room = {"agent_id": have or r.json()["agent_id"], "team": {k: {"label": l, "voice": v, "about": d, "role": r} for k, (l, v, d, r) in TEAM.items()}}
     print("agent ready:", room["agent_id"][:12] + "..."); print(board(c, "setup", json=room))
 
 

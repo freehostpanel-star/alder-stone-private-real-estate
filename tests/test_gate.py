@@ -159,3 +159,13 @@ def test_cloud_cannot_swap_the_approver(reviewed):
     assert read_json(run.path("approval.json"))["status"] == "pending"
     new = reviewed(slug="bravo", user=""); assert tc.link(new.client, {"user": "42"}) and approval.allowed(new.client) == {"42"}
     with pytest.raises(PermissionError): tc.link(new.client, {"user": "43"})
+
+
+def test_cloud_post_is_written_down_only_for_this_exact_video(reviewed):
+    from services import telegram_cloud as tc
+    run, c = reviewed(), FakeCloud(); tc.send(run, c); a = read_json(run.path("approval.json")); assert c.sent[0]["live"] and approval.full_caption(run) == c.sent[0]["caption"] and "Post karo" in c.sent[0]["text"]
+    c.answer = {"status": "approved", "post": {"status": "published", "digest": "another", "permalink": "https://x"}}; tc.sync(run, c); assert not run.path("publish.json").exists() and not tc.finished(run, read_json(run.path("approval.json")))
+    c.answer["post"] = {"status": "failed", "digest": a["digest"], "why": "no"}; tc.sync(run, c); assert run.data["steps"]["publisher"]["status"] == "failed"
+    c.answer["post"] = {"status": "published", "digest": a["digest"], "permalink": "https://instagram.com/reel/y", "media_id": "m2", "posted": "2026-01-01T00:00:00Z"}; d = tc.sync(run, c)
+    assert read_json(run.path("publish.json"))["permalink"].endswith("/y") and run.data["steps"]["publisher"]["status"] == "done" and tc.finished(run, d)
+    ig = FakeIG(); instagram.publish(run, ig); assert not ig.posts          # the engine never posts it a second time

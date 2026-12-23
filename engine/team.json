@@ -1,0 +1,16 @@
+{
+ "monitor": {"name": "Neha", "role": "Team Lead", "voice": "MSW4lLtYz03g2rQLpawz", "gender": "f", "about": "the host: warm, quick, in charge, checks every handover"},
+ "strategist": {"name": "Arjun", "role": "Page", "voice": "4BoDaQ6aygOP6fpsUmJe", "gender": "m", "about": "a calm adviser who knows the page's numbers"},
+ "researcher": {"name": "Kabir", "role": "Research", "voice": "Re7dJzwIoAyhfj8OLrEz", "gender": "m", "about": "curious, always says where something comes from"},
+ "competitor": {"name": "Vikram", "role": "Competitor", "voice": "39m7C2CL9vJqXNRnEBUD", "gender": "m", "about": "sharp, loves numbers of viral reels"},
+ "validator": {"name": "Dev", "role": "Validator", "voice": "SLa3GDQHUGaRpH5GNvFL", "gender": "m", "about": "fair and strict, explains why one topic won"},
+ "script-writer": {"name": "Riya", "role": "Script", "voice": "f1abxvIEijusskcPWE5x", "gender": "f", "about": "playful writer, defends the hook"},
+ "voiceover": {"name": "Simran", "role": "Voiceover", "voice": "xNqFSJdBN7eQv4Rvt8bD", "gender": "f", "about": "speaks about tone and pace"},
+ "motion": {"name": "Rohan", "role": "Motion", "voice": "FZkK3TvQ0pjyDmT8fzIW", "gender": "m", "about": "visual, talks in pictures"},
+ "sfx": {"name": "Kunal", "role": "Sound effects", "voice": "kgahiNi1ApYO9Smx8aJY", "gender": "m", "about": "excited about small sounds"},
+ "music": {"name": "Sameer", "role": "Music", "voice": "Zh845mZcOk2fUoLpOzfD", "gender": "m", "about": "easy-going, about mood"},
+ "reviewer": {"name": "Rajat", "role": "Reviewer", "voice": "QO2wwSVI9F7DwU5uUXDX", "gender": "m", "about": "strict editor, short sentences"},
+ "publisher": {"name": "Pooja", "role": "Upload", "voice": "24dlQ7ON1LVwBihIiCBg", "gender": "f", "about": "careful, nothing goes out without a yes"},
+ "analyst": {"name": "Nikhil", "role": "Analytics", "voice": "3fGzXy8BCqdnFYGrP22K", "gender": "m", "about": "looks at results without sugar-coating"},
+ "inbox": {"name": "Meera", "role": "Comments and DMs", "voice": "gHu9GtaHOXcSqFTK06ux", "gender": "f", "about": "friendly, knows what people ask in comments"}
+}

@@ -1,6 +1,6 @@
 // The online board. One password-protected page; the engine posts the run here and the page reads it every second or two.
 // Needs: BOARD_PASSWORD (to watch), BOARD_KEY (for the engine to send), and a private Blob store connected in Vercel.
-const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), meeting = require('./_meeting.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
+const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), meeting = require('./_meeting.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
 const KEEP = { 'Cache-Control': 'private, max-age=604800' }, DAYS = 30, MAX = 700000, SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const env = () => ({ pass: process.env.BOARD_PASSWORD || '', key: process.env.BOARD_KEY || '' });
 const hash = s => crypto.createHash('sha256').update(String(s)).digest(), same = (a, b) => crypto.timingSafeEqual(hash(a), hash(b));
@@ -46,8 +46,8 @@ module.exports = async (req, res) => {
       const d = await body(req), s = JSON.stringify(d);
       if (!d || !SLUG.test(d.client || '') || !d.brand) return json(400, { error: 'not a board state' });
       if (s.length > MAX) return json(413, { error: 'too big' });
-      const step = d.run && (d.run.current || d.run.next);
-      await store.save(d.client, s, Date.now() + '-' + crypto.randomBytes(3).toString('hex'), !step || ['approval', 'publisher', 'analyst'].includes(step));
+      const step = d.run && (d.run.current || d.run.next), before = await store.load(d.client), kept = before && JSON.parse(before).inbox; delete d.inbox; if (kept) d.inbox = kept;                    // counted here, not by the engine
+      await store.save(d.client, JSON.stringify(d), Date.now() + '-' + crypto.randomBytes(3).toString('hex'), !step || ['approval', 'publisher', 'analyst'].includes(step));
       return json(200, { ok: true });
     }
     /* the client's side: a private link opens the form, nothing else */
@@ -111,6 +111,17 @@ module.exports = async (req, res) => {
       if (p === '/api/telegram/answers') { const a = await tg.answers(u.searchParams.get('client')); return a ? json(200, a) : json(404, { error: 'no such client' }); }
       if (p === '/api/telegram/status') return json(200, await tg.status(u.searchParams.get('client')));
       return json(404, { error: 'not found' });
+    }
+    if (p.startsWith('/api/inbox/') && req.method === 'POST') {               // the engine reads what waits and hands in suggestions; only a tap in Telegram sends one
+      if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
+      const d = await body(req) || {}, what = p.slice(11); if (!SLUG.test(d.client || '')) return json(400, { error: 'bad request' });
+      if (what === 'read') { const r = await inbox.read(d.client); return json(r.error ? 409 : 200, r); } if (what === 'mark') { await inbox.mark(d.client, d); return json(200, { ok: true }); }
+      if (what === 'drafts' || what === 'bio') { const { code, ...r } = await tg.mail(what, d); return json(code, r); } return json(404, { error: 'not found' });
+    }
+    if (p === '/api/rehearse' && req.method === 'POST') {                      // Instagram checks the video, nothing is published
+      if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
+      const d = await body(req); if (!SLUG.test(d.client || '') || !(d.parts > 0 && d.parts < 15)) return json(400, { error: 'bad request' });
+      const names = Array.from({ length: d.parts }, (_, n) => tg.part(d.client, n)), video = Buffer.concat(await Promise.all(names.map(store.readBytes))); await store.remove(names); const r = await post.rehearse(d.client, video, String(d.caption || '')); return json(r.error ? 409 : 200, r);
     }
     if ((p === '/api/meeting/setup' && req.method === 'POST') || p === '/api/meeting/notes') {
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });

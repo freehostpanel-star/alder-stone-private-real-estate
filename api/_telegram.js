@@ -1,11 +1,11 @@
 // Telegram approval that runs on the online board, so no computer has to stay on.
 // The bot token is typed by the owner on /telegram, stored encrypted, and never sent back to anyone. The engine sends a reviewed
 // reel here and later asks what was decided. An onboarded client has their own approver: the owner looks first, then the client decides.
-// The engine checks the decision again itself (approval.py): this file can never post anything.
-const crypto = require('crypto'), kv = require('./_store.js'), talk = require('./_talk.js');
+// The engine checks the decision again itself (approval.py). When posting is on, the last yes also starts _post.js, which has its own locks.
+const crypto = require('crypto'), kv = require('./_store.js'), talk = require('./_talk.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), { waitUntil } = require('@vercel/functions');
 const { hex, vault } = require('./_vault.js'), V = vault('telegram'), { seal, open } = V, hookKey = c => V.sign(c.enc);
 const CONFIG = 'telegram/config.json', ask = c => `telegram/ask-${c}.json`, whoFile = c => `telegram/who-${c}.json`, pairFile = c => `telegram/pair-${c}.json`, who = c => kv.readJson(whoFile(c)), part = (c, n) => `telegram/part-${c}-${n}`;
-const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/, KEYS = t => ({ inline_keyboard: [[{ text: '✅ Approve', callback_data: 'ok:' + t }, { text: '✏️ Change', callback_data: 'ch:' + t }, { text: '❌ Reject', callback_data: 'no:' + t }]] });
+const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/, KEYS = (t, live) => ({ inline_keyboard: [[{ text: live ? '✅ Post karo' : '✅ Approve', callback_data: 'ok:' + t }, { text: '✏️ Change', callback_data: 'ch:' + t }, { text: '❌ Reject', callback_data: 'no:' + t }]] });
 
 async function call(token, method, data) {
   const form = data instanceof FormData; let d;
@@ -61,16 +61,20 @@ async function hook(u, secret, same) {
   const from = q ? q.from.id : m && m.from && m.from.id, chat = q ? q.message && q.message.chat.id : m && m.chat.id;
   const mine = p => p && p.user === from && p.chat === chat, people = c.owner ? [c.owner, ...await kv.readAll('telegram/who-')] : [];
   if (!people.some(mine)) { if (q) await tg('answerCallbackQuery', { callback_query_id: q.id, text: 'Sirf owner approve kar sakta hai.', show_alert: true }); return true; }
-  if (q && await talk.tap(tg, q, from, chat)) return true;
+  if (q && (await talk.tap(tg, q, from, chat) || await inbox.tap(tg, q, from, chat))) return true;
   const asks = (await kv.readAll('telegram/ask-')).filter(a => (a.user || c.owner.user) === from);
   if (q) {
-    const [act, token] = String(q.data || '').split(':'), a = asks.find(x => x.token === token && x.message_id === q.message.message_id), say = t => tg('answerCallbackQuery', { callback_query_id: q.id, text: t, show_alert: true });
+    const [act, token] = String(q.data || '').split(':'), a = asks.find(x => x.token === token && (x.message_id === q.message.message_id || act === 'po' && x.again === q.message.message_id)), say = t => tg('answerCallbackQuery', { callback_query_id: q.id, text: t, show_alert: true });
+    if (act === 'po' && a && a.status === 'approved' && a.live) { await say('Dobara koshish kar rahe hain. Link yahin aayega.'); waitUntil(publish(tg, a)); return true; }
     if (!a || a.status !== 'pending' || !['ok', 'no', 'ch'].includes(act)) { await say('Is reel par faisla ho chuka hai.'); return true; }
     if (act === 'ch') { const p = await tg('sendMessage', { chat_id: chat, text: `Kya badalna hai "${a.title}" mein? Is message ka reply karke likho.`, reply_markup: { force_reply: true } }); a.prompt = p.message_id; await kv.writeJson(ask(a.client), a); await tg('answerCallbackQuery', { callback_query_id: q.id }); return true; }
     if (act === 'ok' && a.stage === 'owner') { const ok = await forward(tg, a); await say(ok ? 'Client ko bhej di. Ab uske jawab ka wait hai.' : 'Client ne Telegram abhi nahi joda. Usse link kholne ko bolo.'); return true; }
     await decide(tg, a, act === 'ok' ? 'approved' : 'rejected', from, '');
-    await say(act === 'no' ? 'Reject ho gaya. Kuch post nahi hoga.' : a.live ? 'Approve ho gaya. Apne time par post hogi.' : 'Approve ho gaya. Test mode hai, isliye kuch post nahi hoga.'); return true;
+    await say(act === 'no' ? 'Reject ho gaya. Kuch post nahi hoga.' : a.live ? 'Post ho rahi hai. 2-3 minute mein link yahin aayega.' : 'Approve ho gaya. Test mode hai, isliye kuch post nahi hoga.'); return true;
   }
+  const wants = m && /^\s*(haan|ha|ok|okay|yes)?[\s,]*(ab |isko |ise |reel )*(post|publish|upload)( it| now| karo| kar do| kardo| kar doh| krdo)?[\s.!]*$/i.test(m.text || ''), open1 = wants && asks.filter(x => x.status === 'pending');
+  if (open1 && open1.length) { await tg('sendMessage', { chat_id: chat, text: `"${open1[0].title}" ke video ke neeche ${open1[0].live ? '✅ Post karo' : '✅ Approve'} dabao. Galti se post na ho jaye, isliye sirf button se jaati hai.`, reply_parameters: { message_id: open1[0].message_id, allow_sending_without_reply: true } }); return true; }
+  if (m && m.text && await inbox.typed(tg, m)) return true;
   const r = m && m.reply_to_message && m.reply_to_message.message_id, a = r && asks.find(x => x.message_id === r || x.prompt === r);
   if (a && m.text) {
     if (a.status !== 'pending') { await tg('sendMessage', { chat_id: chat, text: 'Is reel par faisla ho chuka hai.' }); return true; }
@@ -83,7 +87,7 @@ async function hook(u, secret, same) {
 /* the owner said yes: the same video goes to the client, whose answer is the real decision */
 async function forward(tg, a) {
   const w = await who(a.client); if (!w) return false; const old = { chat_id: a.chat, message_id: a.message_id };
-  const m = await tg('sendVideo', { chat_id: w.chat, video: a.video, caption: a.text, supports_streaming: true, reply_markup: KEYS(a.token) });
+  const m = await tg('sendVideo', { chat_id: w.chat, video: a.video, caption: a.text, supports_streaming: true, reply_markup: KEYS(a.token, a.live) });
   Object.assign(a, { stage: 'client', user: w.user, chat: w.chat, message_id: m.message_id }); delete a.prompt; await kv.writeJson(ask(a.client), a);
   try { await tg('editMessageReplyMarkup', old); } catch {}
   try { await show(a); } catch (e) { console.error('board:', e.message); } return true;
@@ -93,6 +97,22 @@ async function decide(tg, a, status, by, note) {
   try { await tg('editMessageReplyMarkup', { chat_id: a.chat, message_id: a.message_id }); } catch {}
   if (a.stage === 'client') try { await tell(`${a.client}: client ka jawab "${{ approved: 'Approve', rejected: 'Reject', changes: 'Change' }[status]}"${note ? '\n\n' + note : ''}`); } catch {}
   try { await show(a); } catch (e) { console.error('board:', e.message); }
+  if (status === 'approved' && a.live) waitUntil(publish(tg, a)); else if (status !== 'approved') await post.free(a.client);
+}
+/* the last yes with posting switched on: the reel goes to Instagram and the link comes back here */
+async function publish(tg, a) {
+  let r; try { r = await post.go(a.client, a, await decider(a.client)); } catch (e) { r = { status: 'failed', why: e.message }; } if (r.busy) return r;
+  const again = { inline_keyboard: [[{ text: '🔁 Dobara koshish', callback_data: 'po:' + a.token }]] }, to = text => ({ chat_id: a.chat, text });
+  const m = r.status === 'published' ? await tg('sendMessage', to(`Post ho gayi! 🎉\n\n${r.permalink || 'Link nahi mila, par reel aapke page par hai.'}\n\n48 ghante baad batayenge kaisi chali.`)) : await tg('sendMessage', { ...to(`Post nahi hui.\n\n${r.why || 'Kuch atak gaya.'}`), ...(r.status === 'failed' ? { reply_markup: again } : {}) });
+  if (r.status === 'failed') { a.again = m.message_id; await kv.writeJson(ask(a.client), a); }
+  if (a.stage === 'client' && r.status === 'published') try { await tell(`${a.client}: reel post ho gayi. ${r.permalink || ''}`); } catch { }
+  try { await posted(a, r); } catch (e) { console.error('board:', e.message); } return r;
+}
+async function decider(client) { const c = await config(); return !c || !c.owner ? null : await kv.readJson(`clients/${client}.json`) ? who(client) : c.owner; }
+async function posted(a, r) {
+  const s = await kv.load(a.client); if (!s) return; const d = JSON.parse(s), run = d.run, at = new Date().toISOString(), ok = r.status === 'published'; if (!run || run.id !== a.run) return;
+  Object.assign(run.steps.publisher, { status: ok ? 'done' : 'failed', note: ok ? r.permalink || 'posted' : r.why, ended: at }); run.current = null; run.next = ok ? 'analyst' : 'publisher'; run.details.publisher = { badge: ok ? 'Live' : 'Not posted', good: ok, link: r.permalink || null }; d.synced = at;
+  run.events = [...run.events, { at, who: 'publisher', text: ok ? 'posted to Instagram' : r.why, status: ok ? 'done' : 'failed' }]; await kv.save(a.client, JSON.stringify(d), Date.now() + '-' + crypto.randomBytes(3).toString('hex'), true);
 }
 /* the board shows the decision at once, also while the engine sleeps */
 async function show(a) {
@@ -112,10 +132,12 @@ async function send(d) {
   const theirs = !!await kv.readJson(`clients/${d.client}.json`); if (theirs && !await who(d.client)) return { code: 409, error: 'this client has not connected Telegram yet' };
   const words = String(d.text).slice(0, 960), names = Array.from({ length: d.parts }, (_, n) => part(d.client, n)), video = Buffer.concat(await Promise.all(names.map(kv.readBytes)));
   if (hex(video) !== d.sha256) return { code: 400, error: 'the video did not arrive whole' };
+  if (d.live && post.digest(video, String(d.caption || '')) !== d.digest) return { code: 400, error: 'the caption does not belong to this video' };
   const f = new FormData(); f.set('chat_id', String(c.owner.chat)); f.set('caption', (theirs ? 'PEHLE AAP DEKHO. Approve karoge toh client ko jayegi.\n\n' : '') + words); f.set('supports_streaming', 'true'); f.set('width', '1080'); f.set('height', '1920'); f.set('duration', String(Math.round(d.seconds || 0)));
-  f.set('reply_markup', JSON.stringify(KEYS(d.token))); f.set('video', new Blob([video], { type: 'video/mp4' }), 'reel.mp4');
+  f.set('reply_markup', JSON.stringify(KEYS(d.token, d.live && !theirs))); f.set('video', new Blob([video], { type: 'video/mp4' }), 'reel.mp4');
+  if (d.live) await post.hold(d.client, video); else await post.free(d.client);
   const old = await kv.readJson(ask(d.client)), m = await call(open(c.enc), 'sendVideo', f);
-  await kv.writeJson(ask(d.client), { client: d.client, run: d.run, token: d.token, digest: d.digest, title: String(d.title).slice(0, 80), live: !!d.live, status: 'pending', chat: c.owner.chat, user: c.owner.user, message_id: m.message_id, ...(theirs ? { stage: 'owner', video: m.video && m.video.file_id, text: words } : {}) });
+  await kv.writeJson(ask(d.client), { client: d.client, run: d.run, token: d.token, digest: d.digest, title: String(d.title).slice(0, 80), live: !!d.live, ...(d.live ? { caption: String(d.caption) } : {}), status: 'pending', chat: c.owner.chat, user: c.owner.user, message_id: m.message_id, ...(theirs ? { stage: 'owner', video: m.video && m.video.file_id, text: words } : {}) });
   if (old && old.status === 'pending') try { await call(open(c.enc), 'editMessageReplyMarkup', { chat_id: old.chat, message_id: old.message_id }); } catch {}
   await kv.remove(names); return { code: 200, message_id: m.message_id };
 }
@@ -125,9 +147,12 @@ async function speak(what, d) {
   const to = await kv.readJson(`clients/${d.client}.json`) ? await who(d.client) : c.owner; if (!to) return { code: 409, error: 'this client has not connected Telegram yet' };
   return talk[what]((m, x) => call(open(c.enc), m, x), to, d);
 }
+async function mail(what, d) {
+  const to = await decider(d.client), c = await config(); return to ? inbox[what]((m, x) => call(open(c.enc), m, x), to, d) : { code: 409, error: 'Telegram is not connected yet' };
+}
 async function status(client) {
   const ok = SLUG.test(client || ''), [c, a, w, theirs] = await Promise.all([config(), ok ? kv.readJson(ask(client)) : null, ok ? who(client) : null, ok ? kv.readJson(`clients/${client}.json`) : null]);
   const person = p => p ? { user: String(p.user), chat: String(p.chat), name: p.name } : null, owner = c && c.owner, final = theirs ? w : owner;
-  return { connected: !!(owner && final), bot: c && c.bot, approver: owner ? person(final) : null, owner: person(owner), decision: c && a ? { run: a.run, token: a.token, status: a.status, stage: a.stage || null, by: a.by, note: a.note } : null };
+  return { connected: !!(owner && final), bot: c && c.bot, approver: owner ? person(final) : null, owner: person(owner), decision: c && a ? { run: a.run, token: a.token, status: a.status, stage: a.stage || null, by: a.by, note: a.note, post: a.status === 'approved' && a.live ? await post.ledger(client, a.digest) : null } : null };
 }
-module.exports = { setup, hook, upload, send, speak, answers: c => SLUG.test(c || '') ? talk.answers(c) : null, status, config, invite, tell, who };
+module.exports = { setup, hook, upload, send, speak, mail, part, answers: c => SLUG.test(c || '') ? talk.answers(c) : null, status, config, invite, tell, who };

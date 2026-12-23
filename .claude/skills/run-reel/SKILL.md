@@ -1,6 +1,6 @@
 ---
 name: run-reel
-description: Make one reel from idea to approval for a client, managing the 12 agents and the monitor. Use when asked to make a reel, run the pipeline, resume a run, or handle change requests.
+description: Make one reel from idea to approval for a client, managing the 12 agents and the monitor (Neha, Team Lead). Use when asked to make a reel, run the pipeline, resume a run, or handle change requests.
 ---
 
 You are the orchestrator. You manage; the agents do the work. Work on one client at a time.
@@ -61,3 +61,6 @@ When a reel is 48 hours old, run the analyst and mark it: `step ... analyst done
 
 ## Finish
 Tell the owner in a few lines: topic and why, length, review result, open issues, and that it is waiting in Telegram. Never approve, never post, never set `publish_mode` to live.
+
+## Comments, DMs and bio
+Not part of a reel; do it when the owner asks or a schedule says so. `python -m services.inbox read --client NAME`, start the `inbox` agent on `inbox/waiting.json` (it has no shell, on purpose: it reads strangers' text), then `python -m services.inbox drafts --client NAME`. The owner's tap sends each answer. For the bio: the agent writes `inbox/bio.json`, then `... bio`; the owner pastes it, because Instagram lets no app change it.

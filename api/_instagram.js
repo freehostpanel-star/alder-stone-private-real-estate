@@ -1,5 +1,6 @@
 // "Connect Instagram" with Meta's Unified Login (Facebook Login for Business). The person signs in on Meta's own page, with Instagram
-// or Facebook; we only get a permission token, stored sealed. Nothing here can post.
+// or Facebook; we only get a permission token, stored sealed. reader() can only look.
+// writer() can post and answer: it is used in two places only, _post.js after an approval and _inbox.js after a tap on one answer.
 // Docs: developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started
 const crypto = require('crypto'), kv = require('./_store.js'), { hex, vault } = require('./_vault.js'), V = vault('instagram');
 const APP = 'instagram/app.json', acct = c => `instagram/acct-${c}.json`, back = host => `https://${host}/instagram/callback`, G = 'https://graph.facebook.com/v27.0/', PUBLISH = 'instagram_content_publish';
@@ -42,7 +43,14 @@ async function reader(client) {
   const [r, a] = await Promise.all([get(client), app()]); if (!r || !a) return null; const t = V.open(r.enc), p = proof(t, V.open(a.enc)), of = (path, q = {}) => ask(path, { ...q, appsecret_proof: p }, t);
   return Object.assign((path, q) => of(r.user + path, q), { of, may: r.may || [], user: r.user });
 }
-const get = client => kv.readJson(acct(client)), drop = async client => kv.remove([acct(client), `page/${client}.json`, ...await kv.names(`page/${client}/`)]);   // what we read from the page goes with the connection
+/* for what a person said yes to. `answered` on an error means Meta really said no, so nothing happened there */
+async function writer(client, need = PUBLISH) {
+  const [r, a] = await Promise.all([get(client), app()]); if (!r || !a || !(r.may || []).includes(need)) return null; const t = V.open(r.enc), p = proof(t, V.open(a.enc));
+  const send = async (url, o) => { let d; try { d = await (await fetch(url, { method: 'POST', ...o })).json(); } catch { throw new Error('Instagram ne jawab nahi diya.'); } if (d.error || d.success === false) throw Object.assign(new Error('Instagram: ' + String((d.error || {}).error_user_msg || (d.error || {}).message || 'nahi hua').slice(0, 200)), { answered: true }); return d; };
+  return { user: r.user, username: r.username, get: (path, q = {}) => ask(path, { ...q, appsecret_proof: p }, t), post: (path, d) => send(G + path, { headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...d, appsecret_proof: p }) }),
+    upload: (id, bytes) => send(`https://rupload.facebook.com/ig-api-upload/v27.0/${id}`, { headers: { Authorization: 'OAuth ' + t, offset: '0', file_size: String(bytes.length) }, body: bytes }) };
+}
+const get = client => kv.readJson(acct(client)), drop = async client => kv.remove([acct(client), ...await kv.names(`inbox/${client}/`), `page/${client}.json`, ...await kv.names(`page/${client}/`)]);   // what we read from the page goes with the connection
 const shown = r => r && { username: r.username, name: r.name, bio: r.bio, followers: r.followers, posts: r.posts, user: r.user, insights: (r.may || []).includes('instagram_manage_insights'), until: r.until, works: !r.until || Date.now() < r.until };
 /* Meta calls this when someone removes our app or asks for their data to be deleted. The message is signed with the app secret. */
 async function removed(signed, host, same) {
@@ -52,4 +60,4 @@ async function removed(signed, host, same) {
   for (const n of await kv.names('instagram/acct-')) { const r = await kv.readJson(n); if (r && r.ids.includes(id)) await drop(n.slice(15, -5)); }
   return { url: `https://${host}/instagram/deleted`, confirmation_code: hex('gone|' + id).slice(0, 16) };
 }
-module.exports = { reader, app, saveApp, start, whose, finish, get, shown, drop, removed };
+module.exports = { reader, writer, app, saveApp, start, whose, finish, get, shown, drop, removed };

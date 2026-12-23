@@ -1,6 +1,6 @@
 # Content engine
 
-12 AI agents study the page and take one idea to a finished Instagram reel, and a 13th, the monitor, checks every handover. You watch it once in Telegram and say yes. Works for any number of clients. Built by ScaleDen Media.
+12 AI agents study the page and take one idea to a finished Instagram reel. Neha (Team Lead) checks every handover, and Meera (Comments and DMs) answers people after your tap. Names and roles are in `engine/team.json`. You watch it once in Telegram and say yes. Works for any number of clients. Built by ScaleDen Media.
 
 | Stage | Agents |
 |---|---|
@@ -29,6 +29,8 @@ Every client starts in **test mode**: approving posts nothing. When a test reel 
 - Each client has its own keys, data and approval chat. Client folders are never committed.
 
 ## Good to know
+- **Posting from Telegram:** in live mode the reel arrives with a "✅ Post karo" button. That tap posts exactly that video and caption, once. Only the approver's tap counts; a changed video or caption is refused. If Instagram gives no clear answer the board says so and never tries again by itself. `python -m services.telegram_cloud rehearse --client NAME` uploads a reel for Instagram to check and publishes nothing.
+- **Comments, DMs and bio:** `python -m services.inbox read --client NAME` collects what waits, the `inbox` agent writes answers, `... drafts` puts each one in Telegram, and only a tap sends it. DMs can be answered for 24 hours after their last message, and a commenter can get one DM within 7 days. Instagram lets no app change a bio, so the new text comes with a copy button.
 - **Meeting room:** the Meeting button on the online board opens a voice talk with the agents you pick. Set it up once with `python -m services.meeting setup` (needs ElevenLabs). It speaks inside the board; for Google Meet, share the board's tab with sound. Google has no way to let an AI join and speak in Meet.
 - The voice is ElevenLabs when its key is set, otherwise Microsoft's free voice. Pick the person with `voice_id` in the client's `settings.json`.
 - Competitor lookup on Instagram needs a Facebook-login token and only sees public professional accounts.

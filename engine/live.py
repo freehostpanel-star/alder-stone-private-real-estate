@@ -27,10 +27,11 @@ WORK = {"strategist": "Page ki study", "researcher": "Research", "competitor": "
 def summary(run):
     """The whole run in one short message. The same message is updated in place, so the phone does not ring for every step."""
     st = run.data["steps"]; mark = {"done": "✅", "working": "⏳", "failed": "⚠️", "paused": "⏸"}; lines = []
+    from .monitor import TEAM
     for i, name in WORK.items():
         s = st[i]
         if s["status"] == "skipped" or (s["status"] == "next" and i in ("publisher", "analyst")): continue
-        lines.append(f"{mark.get(s['status'], '▫️')} {name}" + (" (chal raha hai)" if s["status"] == "working" and i != "approval" else " (roka hua)" if s["status"] == "paused" else " (theek ho raha hai)" if s["status"] == "failed" else ""))
+        lines.append(f"{mark.get(s['status'], '▫️')} {TEAM[i]['name'] + ': ' if i in TEAM else ''}{name}" + (" (chal raha hai)" if s["status"] == "working" and i != "approval" else " (roka hua)" if s["status"] == "paused" else " (theek ho raha hai)" if s["status"] == "failed" else ""))
     return "\n".join(["🎬 Aapki agli reel", "", *lines, "", f"Live dekho: {run.client.settings['board_url']}"])
 
 

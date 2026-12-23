@@ -92,4 +92,5 @@ def test_meeting_facts_keep_private_things_apart(make):
     write_json(run.path("page-plan.json"), {"summary": "S", "findings": [{"what": "open", "proof": "1"}, {"what": "TEAM SHARED", "proof": "2", "private": True}], "optimize": [{"do": "fix", "why": "y"}, {"do": "HIDE", "why": "z", "private": True}]})
     f = meeting.facts(c); public = str(f["by"]); assert "open" in public and not any(x in public for x in ("TEAM SHARED", "HIDE", "MY GOAL")) and all(x in f["private"] for x in ("TEAM SHARED", "HIDE", "MY GOAL"))
     write_json(c.dir / "memory" / "page.json", {"at": "", "who": {}, "facts": {}, "best": [], "latest": []}); assert [o["do"] for o in board.state(c.slug)["page"]["optimize"]] == ["fix"]
-    assert len({v for _, v, _ in meeting.TEAM.values()}) == 13 and set(meeting.TEAM) == {s for s in run.data["steps"] if s != "approval"} | {"monitor"}
+    assert len({v for _, v, *_ in meeting.TEAM.values()}) == 14 and set(meeting.TEAM) == {s for s in run.data["steps"] if s != "approval"} | {"monitor", "inbox"}
+    page = (board.ROOT / "dashboard" / "index.html").read_text(encoding="utf-8"); assert all(f"{n} ({role})" in page for n, _, _, role in meeting.TEAM.values())       # one name everywhere

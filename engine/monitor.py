@@ -1,11 +1,11 @@
-"""Monitor: stands between every two agents. When a step ends it opens the real output file and says if the next agent can start.
+"""Monitor, on the board called Neha, the Team Lead: stands between every two agents. When a step ends it opens the real output file and says if the next agent can start.
 It only looks. It never fixes, approves or posts."""
 import wave
-from .config import read_json
+from .config import ROOT, read_json
 from .state import IDS, STEPS, now
 
-NAMES = {"strategist": "Page", "researcher": "Research", "competitor": "Competitor", "validator": "Validator", "script-writer": "Script", "voiceover": "Voiceover", "motion": "Motion", "sfx": "Sound effects",
-         "music": "Music", "reviewer": "Reviewer", "approval": "Your approval", "publisher": "Upload", "analyst": "Analytics"}
+TEAM = read_json(ROOT / "engine" / "team.json")            # the only place with the agents' names
+NAMES = {k: f"{t['name']} ({t['role']})" for k, t in TEAM.items()} | {"approval": "Your approval"}
 
 
 def _older(run, made, *sources):

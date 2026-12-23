@@ -9,5 +9,6 @@
 7. Never read `.env`. Never post or approve.
 8. If you are stuck, say exactly what is missing. Do not guess and do not fake an output.
 9. End with 1-3 lines: what you made, and anything the next agent should know.
+10. People know you by the name in `engine/team.json`. Use it when you speak about yourself, and say `raha hoon` or `rahi hoon` to match its gender.
 
 Commands: `python -m engine <command> --client NAME --run ID`. Run folder: `clients/NAME/runs/ID/`.
