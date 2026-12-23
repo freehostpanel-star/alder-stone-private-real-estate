@@ -1,0 +1,33 @@
+{"steps": [
+ {"id": "business", "title": "Aapka business", "intro": "Jaise kisi dost ko batate ho, waise likho.", "fields": [
+  {"id": "business", "label": "Business ka naam", "type": "text", "need": true, "file": "context/about-business.md", "line": "Business name"},
+  {"id": "what", "label": "Aap kya karte ho?", "hint": "2 line kaafi hain.", "type": "long", "need": true, "file": "context/about-business.md", "line": "What they do"},
+  {"id": "offers", "label": "Kya bechte ho, aur price kya hai?", "hint": "Jaise: Modular kitchen, 1.8 lakh se. Price nahi batana ho toh woh bhi likh do.", "type": "long", "need": true, "file": "context/offers.md", "line": "Offers and prices"},
+  {"id": "area", "label": "Kis sheher ya area mein kaam karte ho?", "type": "text", "need": true, "file": "context/about-business.md", "line": "Where they work"},
+  {"id": "handle", "label": "Instagram username", "hint": "Jaise: @aapkapage", "type": "text", "need": true},
+  {"id": "website", "label": "Website", "type": "text"},
+  {"id": "person", "label": "Aapka naam aur kaam", "hint": "Jaise: Riya, owner", "type": "text", "need": true, "file": "context/about-me.md", "line": "Name and role"},
+  {"id": "story", "label": "Yeh kaam kaise shuru hua?", "type": "long", "file": "context/about-me.md", "line": "Story"}]},
+ {"id": "customers", "title": "Aapke customer", "intro": "Reels inhi jawabon se banti hain.", "fields": [
+  {"id": "buyers", "label": "Sabse zyada kaun kharidta hai?", "type": "long", "need": true, "file": "context/audience.md", "line": "Who buys"},
+  {"id": "problem", "label": "Unki sabse badi pareshani kya hoti hai?", "type": "long", "need": true, "file": "context/audience.md", "line": "What they struggle with"},
+  {"id": "questions", "label": "Log aapse baar baar kya poochte hain?", "hint": "3 se 5 asli sawaal, jaise WhatsApp par aate hain.", "type": "long", "need": true, "file": "context/audience.md", "line": "Questions they really ask"},
+  {"id": "why", "label": "Log aapko hi kyun chunte hain?", "type": "long", "need": true, "file": "context/about-business.md", "line": "Why people choose them"},
+  {"id": "proof", "label": "Kaunse asli results dikha sakte hain?", "hint": "Sirf sach. Jaise: 120 kitchen banaye. Kuch nahi hai toh khaali chhodo.", "type": "long", "file": "context/about-business.md", "line": "Proof they allow us to show"}]},
+ {"id": "style", "title": "Aapki pasand", "intro": "Isse hum samajhte hain ki aapki reel kaisi lagni chahiye.", "fields": [
+  {"id": "goal", "label": "Reels se sabse pehle kya chahiye?", "type": "one", "options": ["Naye customer", "Zyada followers", "Logon ka bharosa", "Naya product batana"], "need": true, "file": "context/priorities.md", "line": "First goal"},
+  {"id": "language", "label": "Kis bhasha mein?", "type": "one", "options": ["Hinglish", "Hindi", "English"], "need": true, "file": "brand/brand-voice.md", "line": "Language"},
+  {"id": "voice", "label": "Kiski awaaz?", "type": "one", "options": ["Ladki", "Ladka"], "need": true, "file": "brand/brand-voice.md", "line": "Voice"},
+  {"id": "tone", "label": "Baat karne ka tareeka", "hint": "1 ya 2 chuno.", "type": "many", "options": ["Dost jaisa", "Expert jaisa", "Mazakiya", "Premium", "Seedha-saada"], "need": true, "file": "brand/brand-voice.md", "line": "Tone"},
+  {"id": "likes", "label": "2-3 reels ke link jo aapko pasand hain", "hint": "Saath mein likho kya achha laga.", "type": "long", "file": "brand/editing-style.md", "line": "Reels they like, and why"},
+  {"id": "avoid", "label": "Reel mein kya bilkul nahi hona chahiye?", "hint": "Koi topic, shabd ya style.", "type": "long", "need": true, "file": "context/priorities.md", "line": "Never do or say"},
+  {"id": "rivals", "label": "Kin accounts par nazar rakhein?", "hint": "Aapke jaise 3-5 Instagram accounts, har line mein ek.", "type": "long"},
+  {"id": "action", "label": "Reel dekh kar log kya karein?", "type": "one", "options": ["Comment karein", "DM karein", "WhatsApp karein", "Call karein"], "need": true, "file": "context/offers.md", "line": "What viewers should do"},
+  {"id": "contact", "label": "WhatsApp ya call number", "hint": "Sirf agar reel mein dikhana hai.", "type": "text", "file": "context/offers.md", "line": "Number that may be shown"}]},
+ {"id": "look", "title": "Logo aur photos", "intro": "Asli photos se reel aapki lagti hai, template nahi.", "fields": [
+  {"id": "logo", "label": "Logo", "hint": "Badi aur saaf file. PNG sabse achha.", "type": "photos", "max": 1, "need": true},
+  {"id": "color1", "label": "Main colour", "type": "color", "need": true},
+  {"id": "color2", "label": "Doosra colour", "type": "color"},
+  {"id": "photo", "label": "Aapke kaam ki photos", "hint": "6 tak. Product, dukaan, kaam karte hue.", "type": "photos", "max": 6},
+  {"id": "rights", "label": "Yeh logo aur photos hamare hain. ScaleDen inhe reels mein use kar sakta hai.", "type": "yes", "need": true}]}
+]}

@@ -12,7 +12,7 @@ h1,h2,.num{font-family:Unbounded,Urbanist,sans-serif;font-weight:600;letter-spac
 h1{font-size:clamp(18px,1.45vw,27px);line-height:1.15}h2{font-size:14px;line-height:1.2}
 .mono,pre,time{font-family:"JetBrains Mono",monospace;font-size:13px}.soft{color:var(--soft)}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
-button,select{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;font:650 15px Urbanist,system-ui;padding:0 14px;min-height:44px;cursor:pointer}button:hover{border-color:#4a515c}
+#people{display:inline-grid;place-items:center;text-decoration:none}button,select,#people{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;font:650 15px Urbanist,system-ui;padding:0 14px;min-height:44px;cursor:pointer}button:hover,#people:hover{border-color:#4a515c}
 :focus-visible{outline:2px solid var(--g);outline-offset:2px}
 main{position:relative;display:grid;gap:18px 26px;grid-template-columns:minmax(220px,262px) minmax(0,1fr);grid-template-areas:"phone head" "phone flow" "time time" "tree tree"}
 #flow{grid-area:flow;position:relative;display:grid;gap:40px;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(4,minmax(150px,1fr));min-height:calc(100vh - 232px)}
@@ -72,7 +72,7 @@ header{grid-area:head;display:flex;align-items:center;gap:10px 22px;flex-wrap:wr
 </style></head><body>
 <main id="board">
 <div id="left"><section id="phone" aria-label="Instagram page"></section><section id="nums" class="panel"></section></div>
-<header class="panel"><div><h1 id="title">12 AI agents run this page. You only approve.</h1><p class="soft" id="sub">Loading</p></div><div id="facts" style="display:flex;gap:22px"></div><button id="play" hidden>Replay last run</button><select id="pick" aria-label="Client" hidden></select><span id="live"><i></i><span>Connecting</span></span></header>
+<header class="panel"><div><h1 id="title">12 AI agents run this page. You only approve.</h1><p class="soft" id="sub">Loading</p></div><div id="facts" style="display:flex;gap:22px"></div><button id="play" hidden>Replay last run</button><select id="pick" aria-label="Client" hidden></select><a id="people" href="/clients">Clients</a><span id="live"><i></i><span>Connecting</span></span></header>
 <section id="flow" aria-label="The agents in working order"><svg id="lines" aria-hidden="true"></svg></section>
 <section id="time" class="panel"></section><section id="tree" class="panel"></section></main>
 <script>{

@@ -3,6 +3,6 @@
   "framework": null,
   "buildCommand": "mkdir -p public/fonts && cp engine/assets/fonts/*.ttf public/fonts/",
   "outputDirectory": "public",
-  "functions": { "api/board.js": { "includeFiles": "dashboard/index.html", "maxDuration": 60 } },
+  "functions": { "api/board.js": { "includeFiles": "dashboard/*", "maxDuration": 60 } },
   "rewrites": [{ "source": "/(.*)", "destination": "/api/board?path=/$1" }]
 }

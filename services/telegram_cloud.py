@@ -24,19 +24,20 @@ class Cloud:
         return d
 
 
-def link(client, who):
-    """The person who paired the bot becomes this client's approver. Someone else can never replace them from here."""
+def link(client, who, owner=None):
+    """The person who paired the bot becomes this client's approver. Someone else can never replace them from here.
+    For an onboarded client the owner is written down too: they may ask for changes or reject, but sync() takes a yes only from the client."""
     known = approval.allowed(client)
     if who["user"] in known: return client
     if known: raise PermissionError("the bot was paired by someone who is not in TELEGRAM_APPROVER_IDS")
     env = client.dir / ".env"; text = env.read_text(encoding="utf-8") if env.exists() else ""
     keep = [l for l in text.splitlines() if not l.startswith("TELEGRAM_APPROVER_IDS=")]
-    env.write_text("\n".join([*keep, f"TELEGRAM_APPROVER_IDS={who['user']}"]) + "\n", encoding="utf-8"); return Client(client.slug)
+    env.write_text("\n".join([*keep, f"TELEGRAM_APPROVER_IDS={','.join(dict.fromkeys([who['user'], *([owner['user']] if owner else [])]))}"]) + "\n", encoding="utf-8"); return Client(client.slug)
 
 
 def send(run, cloud):
     st = cloud(f"status?client={run.client.slug}")
-    if not st["connected"]: raise RuntimeError(f"Telegram is not connected yet. The owner opens {cloud.url.split('/api/')[0]}/telegram")
+    if not st["connected"]: raise RuntimeError(f"Telegram is not connected yet for {run.client.slug}. See {cloud.url.split('/api/')[0]}/clients")
     a = read_json(run.path("approval.json"))
     if not a or a["status"] != "pending" or a["digest"] != approval.digest(run): a = approval.request(run)      # refuses anything not reviewed
     if a.get("message_id"): return a
@@ -56,7 +57,8 @@ def sync(run, cloud):
     a, st = read_json(run.path("approval.json")), cloud(f"status?client={run.client.slug}"); d = st.get("decision")
     if a and a["status"] != "pending": return a
     if not a or not d or d["status"] == "pending" or d["run"] != run.id or d["token"] != a["token"]: return None
-    run.client = link(run.client, {"user": st["approver"]["user"]}) if st["approver"] else run.client
+    run.client = link(run.client, st["approver"], st.get("owner")) if st["approver"] else run.client
+    if d["status"] == "approved" and st["approver"] and d["by"] != st["approver"]["user"]: raise PermissionError("the yes did not come from this client's own approver")
     a = approval.decide(run, d["status"], d["by"], d.get("note") or "")
     if a["status"] == "approved" and run.client.settings["publish_mode"] != "live": instagram.publish(run)      # test mode: only writes down that nothing was posted
     return a

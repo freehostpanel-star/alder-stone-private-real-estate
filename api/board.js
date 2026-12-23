@@ -1,6 +1,6 @@
 // The online board. One password-protected page; the engine posts the run here and the page reads it every second or two.
 // Needs: BOARD_PASSWORD (to watch), BOARD_KEY (for the engine to send), and a private Blob store connected in Vercel.
-const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js');
+const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
 const DAYS = 30, MAX = 700000, SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const env = () => ({ pass: process.env.BOARD_PASSWORD || '', key: process.env.BOARD_KEY || '' });
 const hash = s => crypto.createHash('sha256').update(String(s)).digest(), same = (a, b) => crypto.timingSafeEqual(hash(a), hash(b));
@@ -10,6 +10,7 @@ function signedIn(req) {
   const c = /(?:^|;\s*)board=(\d+)\.([0-9a-f]{64})/.exec(req.headers.cookie || '');
   return !!c && +c[1] > Date.now() && same(sign(c[1]), c[1] + '.' + c[2]);
 }
+const caller = req => hash(req.headers['x-real-ip'] || (req.headers['x-forwarded-for'] || '').split(',')[0]).toString('hex').slice(0, 16), html = f => fs.readFileSync(path.join(process.cwd(), 'dashboard', f));
 async function bytes(req) {
   if (Buffer.isBuffer(req.body)) return req.body;
   const all = []; let n = 0; for await (const c of req) { all.push(c); if ((n += c.length) > 4.4e6) throw new Error('too big'); } return Buffer.concat(all);
@@ -19,30 +20,11 @@ async function body(req) {
   let s = ''; for await (const c of req) { s += c; if (s.length > MAX * 2) throw new Error('too big'); }
   return /json/.test(req.headers['content-type']) ? JSON.parse(s) : Object.fromEntries(new URLSearchParams(s));
 }
-const plain = (title, inner) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>
-@font-face{font-family:Urbanist;src:url(/fonts/Urbanist-Variable.ttf);font-weight:100 900}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0b0d;color:#eceef1;font:500 17px/1.5 Urbanist,system-ui,sans-serif;padding:20px}
-main{width:min(400px,100%);background:#121418;border:1px solid #262a31;border-radius:18px;padding:28px}h1{font-size:24px;margin:0 0 6px}p{color:#9aa1ab;margin:0 0 18px}label{display:block;margin-bottom:6px}
-input,button{width:100%;min-height:48px;border-radius:11px;font:600 17px Urbanist,system-ui;padding:0 14px}input{background:#0a0b0d;color:#fff;border:1px solid #343a43;margin-bottom:14px}button{border:0;background:#eceef1;color:#0a0b0d;cursor:pointer}
-:focus-visible{outline:2px solid #5c9cff;outline-offset:2px}.bad{color:#ff8a8a}li{margin:6px 0}code{color:#fff}</style><main>${inner}</main></html>`;
-const login = msg => plain('Agent board', `<h1>Agent board</h1><p class="${msg ? 'bad' : ''}">${msg || 'Enter the password to watch the agents work.'}</p><form method="post" action="/login"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required autofocus><button>Open board</button></form>`);
-
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const form = (action, label, extra = '', style = '') => `<form method="post" action="/telegram" style="margin-top:12px"><input type="hidden" name="action" value="${action}">${extra}<button style="${style}">${label}</button></form>`, quiet = 'background:#1b1e24;color:#eceef1';
-function telegram({ c, link, error, note }) {
-  const say = error ? `<p class="bad">${esc(error)}</p>` : note ? `<p>${esc(note)}</p>` : '', back = '<p style="margin:20px 0 0"><a style="color:#9cc3ff" href="/">Back to the board</a></p>';
-  if (c && c.owner) return plain('Telegram', `<h1>Telegram is connected</h1><p>@${esc(c.bot)} sends every finished reel to ${esc(c.owner.name) || 'you'}. Only this person can approve.</p>${say}${form('test', 'Send a test message')}${form('off', 'Disconnect', '', quiet)}${back}`);
-  if (link) return plain('Telegram', `<h1>One last tap</h1><p>Open your bot and press <b>Start</b>. That makes you the only person who can approve. The link works once, for 1 hour. Do not share it.</p><a style="display:grid;place-items:center;min-height:48px;border-radius:11px;background:#eceef1;color:#0a0b0d;font-weight:600;text-decoration:none" href="${esc(link)}" target="_blank" rel="noopener">Open @${esc(c.bot)}</a>${back}`);
-  const add = form('token', 'Connect', '<label for="t">Bot token</label><input id="t" name="token" type="password" autocomplete="off" placeholder="123456789:AA..." required>');
-  if (c) return plain('Telegram', `<h1>Almost connected</h1><p>@${esc(c.bot)} is ready. Now it needs to know who you are.</p>${say}${form('link', 'Make my link')}<p style="margin:22px 0 0">Or use another bot:</p>${add}${back}`);
-  return plain('Telegram', `<h1>Connect Telegram</h1><ol style="padding-left:20px;margin:0 0 6px;color:#c5cad2"><li>In Telegram open <a style="color:#9cc3ff" href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> and send <code>/newbot</code></li><li>Give it a name, then a username that ends in <code>bot</code></li><li>Copy the token it sends and paste it here</li></ol><p>Use a new bot, not one that another program already uses.</p>${say}${add}${back}`);
-}
-
 module.exports = async (req, res) => {
   const u = new URL(req.url, 'http://x'), p = (u.searchParams.get('path') || u.pathname).replace(/\/+$/, '') || '/', E = env();
   const send = (code, type, out, h = {}) => {
     res.statusCode = code;
-    for (const [k, v] of Object.entries({ 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+    for (const [k, v] of Object.entries({ 'Content-Type': type + (type.startsWith('image/') ? '' : '; charset=utf-8'), 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'", ...h })) res.setHeader(k, v);
     res.end(out);
   };
@@ -60,6 +42,42 @@ module.exports = async (req, res) => {
       await store.save(d.client, s, Date.now() + '-' + crypto.randomBytes(3).toString('hex'), !step || ['approval', 'publisher', 'analyst'].includes(step));
       return json(200, { ok: true });
     }
+    /* the client's side: a private link opens the form, nothing else */
+    if (p.startsWith('/join/') && p.length === 38) {
+      const code = p.slice(6), who = 'j' + caller(req); if (await store.tries(who) > 30) return send(429, 'text/html', page.closed('Bahut baar koshish hui. 15 minute baad kholo.'));
+      if (!await people.byCode(code, same)) return send(404, 'text/html', page.closed('Yeh link ab nahi chalta. ScaleDen se naya link maango.'));
+      return send(303, 'text/plain', '', { Location: '/join', 'Set-Cookie': `join=${code}; Path=/; Max-Age=${DAYS * 86400}; HttpOnly; Secure; SameSite=Lax` });
+    }
+    if (p === '/join' || p.startsWith('/join/')) {
+      const c = /(?:^|;\s*)join=([\w-]{32})(?:;|$)/.exec(req.headers.cookie || ''), r = c && await people.byCode(c[1], same), post = req.method === 'POST';
+      if (!r) return p === '/join' || !post && p !== '/join/state' ? send(404, 'text/html', page.closed('Apna private link dobara kholo, jo ScaleDen ne bheja tha.')) : json(401, { error: 'Link dobara kholo.' });
+      if (p === '/join') return send(200, 'text/html', html('join.html'));
+      if (p === '/join/state') return json(200, { form: people.FORM, ...await people.view(r) });
+      if (p === '/join/save' && post) return json(200, { ok: !!await people.save(r, (await body(req)).answers) });
+      if (p === '/join/file' && post) { const error = await people.upload(r, u.searchParams.get('kind'), await bytes(req)); return json(error ? 400 : 200, { error }); }
+      if (p === '/join/file') { const f = await people.picture(r, u.searchParams.get('kind') || ''); return f ? send(200, f.type, f.bytes) : send(404, 'text/plain', ''); }
+      if (p === '/join/finish' && post) return json(200, { missing: await people.finish(r) });
+      if (p === '/join/telegram') { const l = await tg.invite(r.slug, r.answers.business || r.name); return l ? send(303, 'text/plain', '', { Location: l }) : send(409, 'text/html', page.closed('Telegram abhi taiyaar nahi hai. ScaleDen ko batao.', '/join')); }
+      if (p === '/join/instagram') { const a = await ig.app(); return a ? send(303, 'text/plain', '', { Location: ig.start(a, r.slug, req.headers.host) }) : send(409, 'text/html', page.closed('Instagram abhi taiyaar nahi hai. ScaleDen ko batao.', '/join')); }
+      return json(404, { error: 'not found' });
+    }
+    if (p === '/instagram/callback') {
+      const who = ig.whose(u.searchParams.get('state'), same), next = who && await people.get(who) ? '/join' : '/clients', code = u.searchParams.get('code');
+      if (!who) return send(400, 'text/html', page.closed('Yeh link purana ho gaya. Wapas jaakar Connect Instagram dobara dabao.', '/join'));
+      if (!code) return send(200, 'text/html', page.closed('Instagram joda nahi gaya, kyunki permission nahi mili. Dobara koshish kar sakte ho.', next));
+      try { const r = await ig.finish(who, code.replace(/#_$/, ''), req.headers.host); return send(200, 'text/html', page.closed(`@${r.username} jud gaya.`, next, 'Instagram jud gaya')); }
+      catch (e) { console.error('instagram:', e.message); return send(200, 'text/html', page.closed('Instagram nahi juda. ' + e.message, next)); }
+    }
+    if ((p === '/instagram/removed' || p === '/instagram/delete') && req.method === 'POST') { const r = await ig.removed((await body(req)).signed_request, req.headers.host, same); return r ? json(200, r) : json(400, { error: 'not signed by Meta' }); }
+    if (p === '/instagram/deleted') return send(200, 'text/html', page.closed('Is account ka data hamare yahan se hata diya gaya hai.', null, 'Data deleted'));
+
+    if (p === '/api/clients' || p.startsWith('/api/clients/')) {              // the engine: only with BOARD_KEY
+      if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
+      const [, , , slug, what] = p.split('/'); if (!slug) return json(200, { clients: await Promise.all((await people.all()).map(r => people.view(r))) });
+      const r = SLUG.test(slug) && await people.get(slug); if (!r) return json(404, { error: 'no such client' });
+      if (what === 'file') { const f = await people.picture(r, u.searchParams.get('kind') || ''); return f ? send(200, f.type, f.bytes) : json(404, { error: 'no such file' }); }
+      return json(200, await people.view(r));
+    }
     if (p === '/api/telegram/hook' && req.method === 'POST') {
       const u = await body(req); try { if (!await tg.hook(u, req.headers['x-telegram-bot-api-secret-token'], same)) return json(401, { error: 'no' }); } catch (e) { console.error('hook:', e.message); }
       return json(200, { ok: true });                                        // always 200, or Telegram repeats the same tap
@@ -72,7 +90,7 @@ module.exports = async (req, res) => {
       return json(404, { error: 'not found' });
     }
     if (p === '/login' && req.method === 'POST') {
-      const who = hash(req.headers['x-real-ip'] || (req.headers['x-forwarded-for'] || '').split(',')[0]).toString('hex').slice(0, 16);
+      const who = caller(req);
       if (await store.tries(who) > 10) return send(429, 'text/html', login('Too many tries. Wait 15 minutes.'));
       if (!same((await body(req)).password || '', E.pass)) return send(401, 'text/html', login('That password is not right. Try again.'));
       const until = Date.now() + DAYS * 864e5; await store.forget(who);
@@ -88,7 +106,18 @@ module.exports = async (req, res) => {
       const t = await tg.config(); return json(200, { ...JSON.parse(s), clients: names, v: tag, telegram: t && t.owner ? 'on' : 'off' });
     }
     if (p === '/telegram') return send(200, 'text/html', telegram(req.method === 'POST' ? await tg.setup(await body(req), req.headers.host) : { c: await tg.config() }));
-    if (p === '/') return send(200, 'text/html', fs.readFileSync(path.join(process.cwd(), 'dashboard', 'index.html')));
+    if (p === '/clients') {
+      const boards = Object.keys(await store.versions()), f = req.method === 'POST' ? await body(req) : {}, own = async () => { const mine = await people.all(); return boards.filter(b => !mine.some(m => m.slug === b)); }; let made = {};
+      if (f.action === 'new') made = await people.create(f.name, boards); if (f.action === 'link') made = await people.relink(String(f.slug));
+      if (f.action === 'remove' && SLUG.test(f.slug || '') && f.sure === 'yes') await people.remove(f.slug); if (f.action === 'unlink' && SLUG.test(f.slug || '')) await ig.drop(f.slug);
+      const [mine, app, bot] = await Promise.all([people.all(), ig.app(), tg.config()]), list = await Promise.all(mine.map(r => people.view(r, true)));
+      const ours = await Promise.all((await own()).map(async b => ({ slug: b, instagram: ig.shown(await ig.get(b, true)) })));
+      return send(200, 'text/html', page.clients({ list, ours, limit: people.limit(), form: people.FORM, app: !!app, bot, error: made.error, link: made.code && { slug: made.slug, url: `https://${req.headers.host}/join/${made.code}` } }));
+    }
+    if (p === '/clients/file') { const r = await people.get(SLUG.test(u.searchParams.get('client') || '') ? u.searchParams.get('client') : '-'), f = r && await people.picture(r, u.searchParams.get('kind') || ''); return f ? send(200, f.type, f.bytes) : send(404, 'text/plain', ''); }
+    if (p === '/clients/instagram') { const a = await ig.app(), c = u.searchParams.get('client') || ''; if (!a || !Object.keys(await store.versions()).includes(c)) return send(303, 'text/plain', '', { Location: '/instagram' }); return send(303, 'text/plain', '', { Location: ig.start(a, c, req.headers.host) }); }
+    if (p === '/instagram') { const f = req.method === 'POST' ? await body(req) : null, error = f && await ig.saveApp(f.id, f.secret), a = await ig.app(); return send(200, 'text/html', page.instagram({ host: req.headers.host, id: a && a.id, error, saved: f && !error, handles: (await people.all()).map(r => r.answers.handle).filter(Boolean) })); }
+    if (p === '/') return send(200, 'text/html', html('index.html'));
     send(404, 'text/plain', 'not found');
   } catch (e) { console.error(e.message); json(500, { error: 'The board has a problem. Try again in a minute.' }); }
 };

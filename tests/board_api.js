@@ -2,7 +2,7 @@
 const http = require('http'), assert = require('assert'), path = require.resolve('../api/_store.js');
 const H = {}, V = {}, T = {}, F = {}; let ready = false, resting;
 require.cache[path] = { id: path, filename: path, loaded: true, exports: { ready: () => ready, versions: async () => V, load: async c => H[c], save: async (c, s, v, r) => { H[c] = s; V[c] = v; resting = r; }, tries: async w => T[w] = (T[w] || 0) + 1, forget: async w => { delete T[w]; },
-  readBytes: async n => F[n] || null, writeBytes: async (n, b) => { F[n] = b; }, readJson: async n => F[n] ? JSON.parse(F[n]) : null, writeJson: async (n, o) => { F[n] = JSON.stringify(o); }, readAll: async p => Object.keys(F).filter(k => k.startsWith(p)).map(k => JSON.parse(F[k])), remove: async ns => ns.forEach(n => delete F[n]) } };
+  readBytes: async n => F[n] || null, writeBytes: async (n, b) => { F[n] = b; }, readJson: async n => F[n] ? JSON.parse(F[n]) : null, writeJson: async (n, o) => { F[n] = JSON.stringify(o); }, readAll: async p => Object.keys(F).filter(k => k.startsWith(p)).map(k => JSON.parse(F[k])), remove: async ns => ns.forEach(n => delete F[n]), names: async p => Object.keys(F).filter(k => k.startsWith(p)), dropBoard: async c => { delete H[c]; delete V[c]; } } };
 const board = require('../api/board.js'), KEY = 'k'.repeat(24), PASS = 'open sesame 42';
 const site = http.createServer((q, r) => { q.url = '/api/board?path=' + q.url.replace('?', '&'); board(q, r); });
 site.listen(0, async () => {
@@ -34,9 +34,10 @@ site.listen(0, async () => {
 async function telegram(go, cookie, push, d) {
   const real = global.fetch, sent = [], TOKEN = '123456789:' + 'A'.repeat(35); let n = 100;
   global.fetch = async (url, o) => {
+    if (/^https:\/\/(api|graph)\.instagram\.com/.test(url)) return { json: async () => instagram(String(url), o) };
     if (!String(url).startsWith('https://api.telegram.org')) return real(url, o);
     const [, tok, method] = /bot([^/]+)\/(\w+)$/.exec(url), data = o.body instanceof FormData ? Object.fromEntries(o.body) : JSON.parse(o.body); sent.push([method, data]);
-    return { json: async () => tok !== TOKEN ? { ok: false, description: 'Unauthorized' } : { ok: true, result: method === 'getMe' ? { username: 'acme_ok_bot' } : { message_id: /^send/.test(method) ? ++n : n } } };
+    return { json: async () => tok !== TOKEN ? { ok: false, description: 'Unauthorized' } : { ok: true, result: method === 'getMe' ? { username: 'acme_ok_bot' } : { message_id: /^send/.test(method) ? ++n : n, video: { file_id: 'vid' } } } };
   };
   const page = (f, c = cookie) => go('/telegram', { method: 'POST', headers: { cookie: c, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(f) }), last = m => sent.filter(x => x[0] === m).at(-1)?.[1];
   assert.equal((await page({ action: 'token', token: TOKEN }, '')).status, 404); assert.equal(Object.keys(F).length, 0);                         // signed out: nothing happens
@@ -50,14 +51,63 @@ async function telegram(go, cookie, push, d) {
   assert.equal((await go('/api/telegram/status?client=acme')).status, 401);
   const video = Buffer.from('video-bytes'), sha256 = require('crypto').createHash('sha256').update(video).digest('hex'), steps = () => ({ id: 'r1', current: 'approval', steps: { approval: { status: 'working' } }, events: [], details: {} });
   const send = async (token, sum = sha256) => { await push(KEY, { ...d, run: steps() }); await api('part?client=acme&n=0', { method: 'POST', body: video, headers: { 'Content-Type': 'application/octet-stream' } }); return api('send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: 'acme', run: 'r1', token, digest: 'd', title: 'T', text: 'x', parts: 1, sha256: sum }) }); };
-  assert.equal((await send('token-number-one', 'bad')).status, 400); assert.equal((await send('token-number-one')).status, 200); const mid = n; assert.equal(last('sendVideo').video.size, video.length);
+  assert.equal((await send('token-number-one', 'bad')).status, 400); assert.equal((await send('token-number-one')).status, 200); let mid = n; assert.equal(last('sendVideo').video.size, video.length);
   const tap = (act, t, id = 42) => hook({ callback_query: { id: 'q', data: act + ':' + t, from: { id }, message: { chat: { id }, message_id: mid } } }), now = async () => (await (await api('status?client=acme')).json()).decision;
   await tap('ok', 'token-number-one', 5); assert.equal((await now()).status, 'pending');                                                       // a stranger
   await tap('ok', 'another-token-xx'); assert.equal((await now()).status, 'pending');
   await tap('ch', 'token-number-one'); assert.equal((await now()).status, 'pending'); await hook(msg(42, 'Hook chhota karo', { reply_to_message: { message_id: n } }));
   assert.deepEqual([(await now()).status, (await now()).note, (await now()).by], ['changes', 'Hook chhota karo', '42']); assert.equal(JSON.parse(H.acme).run.details.approval.badge, 'Change');
   await tap('ok', 'token-number-one'); assert.equal((await now()).status, 'changes');                                                          // a decision is final
-  await send('token-number-two'); await tap('ok', 'token-number-one'); assert.equal((await now()).status, 'pending'); await tap('ok', 'token-number-two'); assert.equal((await now()).status, 'approved');
+  await send('token-number-two'); await tap('ok', 'token-number-two'); assert.equal((await now()).status, 'pending'); mid = n;                    // the right code on an older message
+  await tap('ok', 'token-number-one'); assert.equal((await now()).status, 'pending'); await tap('ok', 'token-number-two'); assert.equal((await now()).status, 'approved');
   const run = JSON.parse(H.acme).run; assert.equal(run.steps.approval.status, 'done'); assert.equal(run.next, 'publisher');
+  await onboarding({ go, cookie, push, api, hook, msg, last, sent, video, sha256, steps, id: () => n });
   await page({ action: 'off' }); assert.equal((await (await api('status?client=acme')).json()).connected, false); global.fetch = real;
+}
+
+/* a pretend Instagram: one good code, a short and a long permission */
+const SECRET = 'a1'.repeat(16), IG = 'LONG-PERMISSION';
+function instagram(url, o) {
+  const f = new URL(url), q = f.searchParams;
+  if (f.pathname === '/oauth/access_token') return o.body.get('code') === 'good' && o.body.get('client_secret') === SECRET ? { data: [{ access_token: 'short', user_id: '77', permissions: 'instagram_business_basic,instagram_business_content_publish' }] } : { error_message: 'bad code' };
+  if (f.pathname === '/access_token') return q.get('access_token') === 'short' ? { access_token: IG, expires_in: 5184000 } : { error: { message: 'no' } };
+  return { id: '700', user_id: '77', username: 'sharma.interiors', account_type: 'BUSINESS', followers_count: 12, media_count: 3 };
+}
+
+/* one client: private link, form, photos, both connections, owner first and then the client */
+async function onboarding({ go, cookie, push, api, hook, msg, last, sent, video, sha256, steps, id }) {
+  const text = async r => (await r).text(), postTo = (p, f, c = cookie) => go(p, { method: 'POST', headers: { cookie: c, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(f) }), engine = (p = '') => go('/api/clients' + p, { headers: { Authorization: 'Bearer ' + KEY } });
+  assert.equal((await postTo('/clients', { action: 'new', name: 'X' }, '')).status, 404); assert.ok(!Object.keys(F).some(k => k.startsWith('clients/')));                 // signed out
+  const linkOf = h => /https?:\/\/[^"]+\/join\/([\w-]{32})/.exec(h)[1], html = await text(postTo('/clients', { action: 'new', name: 'Sharma <b>Interiors' })), code = linkOf(html), slug = 'sharma-b-interiors';
+  assert.ok(html.includes('1 of 1') && !html.includes('<b>Interiors') && !JSON.stringify(F).includes(code)); assert.match(await text(postTo('/clients', { action: 'new', name: 'Second' })), /Only 1 test client/);
+  assert.equal((await go('/join')).status, 404); assert.equal((await go('/join/state')).status, 401); assert.equal((await go('/join/' + 'x'.repeat(32))).status, 404);
+  let r = await go('/join/' + code); assert.equal(r.status, 303); assert.equal(r.headers.get('location'), '/join'); const mine = r.headers.get('set-cookie').split(';')[0], join = (p, o = {}) => go('/join' + p, { ...o, headers: { cookie: mine, 'Content-Type': 'application/json', ...o.headers } });
+  assert.equal((await go('/', { headers: { cookie: mine } })).status, 200); assert.match(await text(go('/', { headers: { cookie: mine } })), /Password/); assert.equal((await go('/api/state', { headers: { cookie: mine } })).status, 401); assert.equal((await go('/clients', { headers: { cookie: mine } })).status, 404);   // the client never sees the owner's board
+  const fields = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../dashboard/onboarding.json'))).steps.flatMap(s => s.fields), answers = Object.fromEntries(fields.filter(f => f.type !== 'photos').map(f => [f.id, f.type === 'one' ? f.options[0] : f.type === 'many' ? f.options : f.type === 'yes' ? true : f.type === 'color' ? '#112233' : 'Text ' + f.id]));
+  await join('/save', { method: 'POST', body: JSON.stringify({ answers: { ...answers, goal: 'hacked', slug: 'acme', what: 'a'.repeat(9000) } }) }); let s = await (await join('/state')).json();
+  assert.equal(s.answers.goal, ''); assert.equal(s.answers.what.length, 1500); assert.equal(s.answers.tone.length, 2); assert.ok(!('slug' in s.answers) && !('code' in s)); assert.deepEqual((await (await join('/finish', { method: 'POST', body: '{}' })).json()).missing, ['goal', 'logo']);
+  const file = (k, b) => join('/file?kind=' + k, { method: 'POST', body: b, headers: { 'Content-Type': 'application/octet-stream' } }), png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(20)]);
+  assert.equal((await file('logo', Buffer.from('<svg onload=x>'))).status, 400); assert.equal((await file('../x', png)).status, 400); assert.equal((await file('logo', png)).status, 200); await file('photo-0', png); await file('photo-0', ''); assert.ok(!F[`files/${slug}/photo-0`]);
+  await join('/save', { method: 'POST', body: JSON.stringify({ answers: { goal: 'Naye customer' } }) }); assert.deepEqual((await (await join('/finish', { method: 'POST', body: '{}' })).json()).missing, []); assert.match(last('sendMessage').text, /form poora hua/); assert.equal(last('sendMessage').chat_id, 42);
+
+  /* Instagram */
+  assert.equal((await join('/instagram')).status, 409); assert.match(await text(postTo('/instagram', { id: '1234567890', secret: 'short' })), /32 letters/); await postTo('/instagram', { id: '1234567890', secret: SECRET });
+  const to = new URL((await join('/instagram')).headers.get('location')), state = to.searchParams.get('state'); assert.equal(to.origin, 'https://www.instagram.com'); assert.match(to.searchParams.get('redirect_uri'), /\/instagram\/callback$/); assert.ok(!to.href.includes(SECRET));
+  const cb = (c, st) => go('/instagram/callback?' + new URLSearchParams({ code: c, state: st })), bad = state.replace(slug, 'acme'); assert.equal((await cb('good', bad)).status, 400); assert.match(await text(cb('wrong', state)), /nahi juda/); assert.ok(!Object.keys(F).some(k => k.startsWith('instagram/acct')));
+  assert.match(await text(cb('good', state)), /@sharma\.interiors jud gaya/); assert.ok(!JSON.stringify(F).includes(IG) && !JSON.stringify(F).includes(SECRET)); assert.equal((await go('/api/clients')).status, 401);
+  s = await (await engine('/' + slug)).json(); assert.equal(s.instagram.username, 'sharma.interiors'); assert.ok(!JSON.stringify(s).includes('enc')); assert.equal((await engine('/' + slug + '/file?kind=logo')).headers.get('content-type'), 'image/png');
+
+  /* Telegram: no reel goes out before the client has joined; the owner looks first; only the client's yes counts */
+  const send = async t => { await push(KEY, { client: slug, brand: { name: 'S' }, run: steps() }); await api(`part?client=${slug}&n=0`, { method: 'POST', body: video, headers: { 'Content-Type': 'application/octet-stream' } }); return api('send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: slug, run: 'r1', token: t, digest: 'd', title: 'T', text: 'x', parts: 1, sha256 }) }); };
+  assert.equal((await send('client-token-one')).status, 409); const t = /\?start=([\w-]+)/.exec((await join('/telegram')).headers.get('location'))[1]; await hook(msg(5, '/start nope')); await hook(msg(77, '/start ' + t)); await hook(msg(5, '/start ' + t));
+  const st = async () => (await (await api('status?client=' + slug)).json()), tap = (act, who, m, k = 'client-token-one') => hook({ callback_query: { id: 'q', data: act + ':' + k, from: { id: who }, message: { chat: { id: who }, message_id: m } } }); assert.equal((await st()).approver.user, '77'); assert.equal((await st()).owner.user, '42');
+  assert.equal((await send('client-token-one')).status, 200); const first = id(); assert.equal(last('sendVideo').chat_id, '42'); await tap('ok', 77, first); assert.equal((await st()).decision.stage, 'owner');
+  await tap('ok', 42, first); let d = (await st()).decision; assert.deepEqual([d.status, d.stage], ['pending', 'client']); assert.equal(last('sendVideo').chat_id, 77); const second = sent.filter(x => x[0] === 'sendVideo').length;
+  const theirs = JSON.parse(F[`telegram/ask-${slug}.json`]).message_id; await tap('ok', 42, first); await tap('ok', 42, theirs); assert.equal((await st()).decision.status, 'pending'); await tap('ok', 77, theirs); d = (await st()).decision; assert.deepEqual([d.status, d.by], ['approved', '77']); assert.match(last('sendMessage').text, /client ka jawab/);
+
+  /* Meta asks to delete; then the owner removes the client */
+  const data = Buffer.from(JSON.stringify({ user_id: '700' })).toString('base64url'), sig = require('crypto').createHmac('sha256', SECRET).update(data).digest('base64url'), gone = x => postTo('/instagram/delete', { signed_request: x }, '');
+  assert.equal((await gone('bad.' + data)).status, 400); r = await (await gone(sig + '.' + data)).json(); assert.match(r.confirmation_code, /^\w+$/); assert.equal((await (await engine('/' + slug)).json()).instagram, null);
+  const again = linkOf(await text(postTo('/clients', { action: 'link', slug }))); assert.equal((await join('/state')).status, 401); assert.equal((await go('/join/' + again)).status, 303);
+  await postTo('/clients', { action: 'remove', slug }); assert.equal((await engine('/' + slug)).status, 200); await postTo('/clients', { action: 'remove', slug, sure: 'yes' }); assert.ok(!Object.keys(F).some(k => k.includes(slug)) && !H[slug]);
 }
