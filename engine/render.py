@@ -6,8 +6,8 @@ from .media import FPS, H, W, envelope, ff, load
 LAYOUT_JS = """(i)=>{const out=[];const scene=document.querySelectorAll('.scene')[i];const cap=document.getElementById('cap');
  const zone={l:60,r:985,t:215,b:1340};const seen=new Set();
  const w=document.createTreeWalker(scene,NodeFilter.SHOW_TEXT);let n;
- while(n=w.nextNode()){if(!n.textContent.trim())continue;const p=n.parentElement;if(getComputedStyle(p).display==='none')continue;
-  const r=document.createRange();r.selectNodeContents(n);const b=r.getBoundingClientRect();if(!b.width)continue;
+ while(n=w.nextNode()){if(!n.textContent.trim())continue;const p=n.parentElement;if(!p.checkVisibility({checkOpacity:true}))continue;
+  const r=document.createRange();r.selectNodeContents(n);const b=r.getBoundingClientRect();if(!b.width||b.right<0||b.left>1080||b.bottom<0||b.top>1920)continue;
   if(b.left<zone.l||b.right>zone.r||b.top<zone.t||b.bottom>zone.b){const s=n.textContent.trim().slice(0,40);if(!seen.has(s)){seen.add(s);
    out.push(`"${s}" is outside the safe area (${Math.round(b.left)},${Math.round(b.top)} to ${Math.round(b.right)},${Math.round(b.bottom)})`)}}
   let q=p;while(q&&q!==scene){const c=q.getBoundingClientRect();if(b.right>c.right+3&&getComputedStyle(q).overflow==='hidden'){out.push(`"${n.textContent.trim().slice(0,40)}" is cut off by its box`);break}q=q.parentElement}}
@@ -48,17 +48,22 @@ def add_images(run, tl):
     return tl
 
 
+def own_scene(run):
+    """A reel can bring its own drawn story (scene.js, see templates/story). Without it the card template is used."""
+    p = run.path("scene.js"); return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
 def _init(run):
     tl = add_images(run, read_json(run.path("timeline.json")))
     env = envelope(load(run.path("voice.wav")), tl["duration"])
     js = lambda v: json.dumps(v, ensure_ascii=False)
-    return tl, f"window.BRAND={js(run.client.brand_for_render())};window.TIMELINE={js(tl)};window.ENVELOPE={js(env)};"
+    return tl, f"window.BRAND={js(run.client.brand_for_render())};window.TIMELINE={js(tl)};window.ENVELOPE={js(env)};" + (f"window.SCENE_JS={js(own_scene(run))};" if own_scene(run) else "")
 
 
 def make_stills(run):
     """One still per scene plus a layout report. Always look at these before the full render."""
     from playwright.sync_api import sync_playwright
-    tl, init = _init(run); tpl = run.client.settings.get("template", "reel"); d = run.path("stills"); d.mkdir(exist_ok=True)
+    tl, init = _init(run); tpl = "story" if own_scene(run) else run.client.settings.get("template", "reel"); d = run.path("stills"); d.mkdir(exist_ok=True)
     for old in d.glob("*.jpg"): old.unlink()
     problems, files = [], []
     with sync_playwright() as p:
@@ -67,6 +72,7 @@ def make_stills(run):
             pg.evaluate(f"window.setTime({max(sc['start'], sc['end'] - .25)})")
             problems += [f"scene {i+1}: {x}" for x in pg.evaluate(LAYOUT_JS, i)]
             f = d / f"scene{i+1}.jpg"; pg.screenshot(path=str(f), type="jpeg", quality=85); files.append(f)
+        if own_scene(run): write_json(run.path("moves.json"), pg.evaluate("window.CUES"))
         for l in tl["lines"]:
             pg.evaluate(f"window.setTime({(l['start'] + l['end']) / 2})")
             b = pg.evaluate("(()=>{const r=document.getElementById('capIn').getBoundingClientRect();return [r.left,r.right,r.bottom]})()")
@@ -79,7 +85,7 @@ def make_stills(run):
 
 def make_video(run):
     run.progress("motion", "Building the scenes and checking that no text is cut off"); files, problems = make_stills(run)
-    tl, init = _init(run); tpl = run.client.settings.get("template", "reel"); total = int(round(tl["duration"] * FPS))
+    tl, init = _init(run); tpl = "story" if own_scene(run) else run.client.settings.get("template", "reel"); total = int(round(tl["duration"] * FPS))
     n = max(1, min(4, (os.cpu_count() or 2))); cuts = [round(total * i / n) for i in range(n + 1)]
     parts = [run.path(f"part{i}.mp4") for i in range(n)]
     with cf.ProcessPoolExecutor(n, mp_context=mp.get_context("spawn")) as ex:

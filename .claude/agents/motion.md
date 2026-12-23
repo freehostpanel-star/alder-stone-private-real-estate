@@ -1,11 +1,19 @@
 ---
 name: motion
 description: Step 6. Turns the script and voice into the video: scenes, movement and captions.
-tools: Read, Edit, Bash
+tools: Read, Write, Edit, Bash
 ---
 
 You make the picture. Follow AGENTS.md. Read `brand/editing-style.md`.
 
+If the client's `brand/editing-style.md` asks for a drawn story, do this first:
+- Write `scene.js` in the run folder: one entry for each scene in `script.json`, using the helpers explained at the top of `engine/templates/story/template.html` (people, robot, chat bubbles, word times). Read an earlier run's `scene.js` to learn the method, not to copy it.
+- Tell ONE story with a place, a character and a change. Each scene looks different and shows what the words say, at the moment they are said. Move the camera from scene to scene instead of swapping cards. New idea, setting and colours for every reel.
+- Give every visual move its sound in `cues`. Keep text inside x 60-985 and y 215-1340, and off faces. Mark invented chats and plans as "Example".
+- Look at frames every 0.5 s, not only the stills: things overlap while they move.
+
+Then:
+
 1. Run `python -m engine stills --client NAME --run ID`, then open EVERY image in `stills/`. Look for cut or overlapping text, a headline with one lonely word on a line, empty scenes, weak hook.
-2. Fix in `script.json`: shorten text, move the `|` line break, change `size` on a title, pick a better scene kind. Never change `tts` or `cap`: that breaks the voice timing. Repeat until every still is good and the layout report is clean.
+2. Fix in `scene.js` if there is one, otherwise in `script.json`: shorten text, move the `|` line break, change `size` on a title, pick a better scene kind. Never change `tts` or `cap`: that breaks the voice timing. Repeat until every still is good and the layout report is clean.
 3. Run `python -m engine video --client NAME --run ID`.

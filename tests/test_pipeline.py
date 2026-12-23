@@ -117,3 +117,15 @@ def test_chat_card_never_jumps(make):
             pg.evaluate(f"window.setTime({t})"); boxes.add(pg.evaluate("document.querySelector('.phone').offsetHeight+','+document.querySelector('.phone').offsetTop"))
         br.close()
     assert len(boxes) == 1 and int(boxes.pop().split(",")[0]) > 700
+
+
+def test_drawn_story_brings_its_own_sounds_and_layout_check(make):
+    run = Run.create(make(), "x"); write_json(run.path("script.json"), SPEC); n = len(voice.make_voice(run)["scenes"])
+    scene = lambda x: ("return k.TL.scenes.map((s,i)=>({from:s.start-.2,to:s.end+.2,cues:[[s.start,'shatter','break']],"
+                       "svg:k.g('far'+i,'<text font-size=\"60\">gone</text>')+k.g('here'+i,'<text font-size=\"60\">Hello there</text>'),"
+                       "draw(t){k.set('far'+i,{x:-3000,y:600});k.set('here'+i,{x:%d,y:600})}}))" % x)
+    run.path("scene.js").write_text(scene(200), encoding="utf-8")
+    assert render.make_stills(run)[1] == []                       # text that has left the picture is not a mistake
+    assert [c["sound"] for c in sfx.make_sfx(run, replan=True)] == ["shatter"] * n
+    run.path("scene.js").write_text(scene(900), encoding="utf-8")
+    assert len([p for p in render.make_stills(run)[1] if "outside the safe area" in p]) == n
