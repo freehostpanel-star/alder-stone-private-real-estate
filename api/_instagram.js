@@ -40,7 +40,7 @@ async function finish(client, code, host, handle) {
 /* read-only door to one connected page. The key never leaves this file. */
 async function reader(client) {
   const [r, a] = await Promise.all([get(client), app()]); if (!r || !a) return null; const t = V.open(r.enc), p = proof(t, V.open(a.enc)), of = (path, q = {}) => ask(path, { ...q, appsecret_proof: p }, t);
-  return Object.assign((path, q) => of(r.user + path, q), { of, may: r.may || [] });
+  return Object.assign((path, q) => of(r.user + path, q), { of, may: r.may || [], user: r.user });
 }
 const get = client => kv.readJson(acct(client)), drop = async client => kv.remove([acct(client), `page/${client}.json`, ...await kv.names(`page/${client}/`)]);   // what we read from the page goes with the connection
 const shown = r => r && { username: r.username, name: r.name, bio: r.bio, followers: r.followers, posts: r.posts, user: r.user, insights: (r.may || []).includes('instagram_manage_insights'), until: r.until, works: !r.until || Date.now() < r.until };

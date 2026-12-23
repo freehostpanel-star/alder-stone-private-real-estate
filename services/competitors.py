@@ -1,10 +1,28 @@
-"""Finds competitor videos doing better than usual, using official APIs only.   python -m services.competitors --client NAME"""
+"""Finds competitor videos doing better than usual, using official APIs only.   python -m services.competitors --client NAME
+   --check HANDLE [HANDLE ...]   looks at public business accounts first, without saving them
+   --audio music|original_sound [--search WORDS]   what is trending on Instagram now, or a search, from Instagram's own audio list
+Without an Instagram key of its own the client's page connected on the board is used."""
 import argparse, csv, datetime as dt, re, statistics
 import requests
 from engine.config import Client
 from .instagram import Api, PublishError
 
 FIELDS = ["platform", "account", "outlier", "views", "likes", "comments", "posted", "title", "link"]
+
+
+def board(client, **body):
+    """Asks through the page that is connected on the online board. The permission itself never leaves the board."""
+    url = client.settings.get("board_url", "").rstrip("/")
+    if not url: raise PublishError("no Instagram key and no online board")
+    r = requests.post(f"{url}/api/page/{client.slug}", json=body, timeout=90, headers={"Authorization": f"Bearer {client.secret('BOARD_KEY', True)}"}); d = r.json() if "json" in r.headers.get("content-type", "") else {}
+    if r.status_code >= 400: raise PublishError(d.get("error") or f"the board said {r.status_code}")
+    return d
+
+
+def look(client, name, api=None):
+    if not api and not client.secret("IG_ACCESS_TOKEN"): return board(client, rival=name)["rival"]
+    api = api or Api(client); f = "username,name,biography,followers_count,media_count,media.limit(30){caption,like_count,comments_count,view_count,media_product_type,permalink,timestamp}"
+    return api.get(api.user, fields=f"business_discovery.username({name}){{{f}}}")["business_discovery"]
 
 
 def accounts(client):
@@ -16,9 +34,7 @@ def accounts(client):
 
 
 def instagram(client, name, api=None):
-    api = api or Api(client)
-    f = "username,followers_count,media.limit(30){caption,like_count,comments_count,view_count,media_product_type,permalink,timestamp}"
-    d = api.get(api.user, fields=f"business_discovery.username({name}){{{f}}}")["business_discovery"]
+    d = look(client, name, api)
     return [{"platform": "instagram", "account": name, "views": m.get("view_count"), "likes": m.get("like_count"), "comments": m.get("comments_count"),
              "posted": m["timestamp"][:10], "title": (m.get("caption") or "").split("\n")[0][:120], "link": m.get("permalink")}
             for m in d.get("media", {}).get("data", []) if m.get("media_product_type") in (None, "REELS")]
@@ -58,7 +74,18 @@ def collect(client):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("--client", required=True); rows, errors = collect(Client(ap.parse_args().client))
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--client", required=True); ap.add_argument("--check", nargs="+"); ap.add_argument("--audio", choices=["music", "original_sound"]); ap.add_argument("--search", default=""); a = ap.parse_args(); c = Client(a.client)
+    if a.audio:
+        for x in board(c, audio=a.audio, search=a.search)["audio"]: print(f"{x['id']} | {x['title']} | {x['artist']} | {x['seconds']} s | ads allowed: {x['ads']} | {x['listen']}")
+        raise SystemExit
+    if a.check:
+        for n in a.check:
+            try: d = look(c, n.lstrip("@"))
+            except PublishError as e: print(f"@{n}: {e}"); continue
+            m = [x for x in d.get("media", {}).get("data", []) if x.get("media_product_type") in (None, "REELS")]; mid = lambda k: statistics.median([x[k] for x in m if x.get(k)] or [0])
+            print(f"@{d['username']} | {d.get('followers_count')} followers | {len(m)} reels | typical {mid('view_count'):g} views, {mid('like_count'):g} likes | last {max([x['timestamp'][:10] for x in m] or ['-'])} | {(d.get('biography') or '').replace(chr(10), ' ')[:140]}")
+        raise SystemExit
+    rows, errors = collect(c)
     print(len(rows), "videos saved to research/swipe-file.csv")
     for r in rows[:10]: print(f"{r['outlier']}x", r["account"], r["title"][:70], r["link"])
     for e in errors: print("SKIPPED", e)

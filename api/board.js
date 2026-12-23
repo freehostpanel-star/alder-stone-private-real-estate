@@ -96,7 +96,7 @@ module.exports = async (req, res) => {
     if (p.startsWith('/api/page/')) {                                       // the engine reads what the page shows, and may write the understanding itself
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
       const slug = p.slice(10); if (!SLUG.test(slug)) return json(404, { error: 'no such page' });
-      if (req.method === 'POST') { const b = await body(req), r = b.read ? await mind.read(slug, true) : await mind.keep(slug, b.mind); return json(r.error ? 409 : 200, r); }
+      if (req.method === 'POST') { const b = await body(req), r = b.read ? await mind.read(slug, true) : b.rival ? await mind.rival(slug, b.rival) : b.audio ? await mind.audio(slug, b.audio, b.search) : await mind.keep(slug, b.mind); return json(r.error ? 409 : 200, r); }
       const d = await mind.get(slug); return d ? json(200, d) : json(404, { error: 'not read yet' });
     }
     if (p === '/api/telegram/hook' && req.method === 'POST') {
@@ -107,6 +107,8 @@ module.exports = async (req, res) => {
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
       if (p === '/api/telegram/part' && req.method === 'POST') { await tg.upload(u.searchParams.get('client') || '', +u.searchParams.get('n'), await bytes(req)); return json(200, { ok: true }); }
       if (p === '/api/telegram/send' && req.method === 'POST') { const { code, ...r } = await tg.send(await body(req)); return json(code, r); }
+      if ((p === '/api/telegram/note' || p === '/api/telegram/ask') && req.method === 'POST') { const { code, ...r } = await tg.speak(p.slice(14), await body(req)); return json(code, r); }
+      if (p === '/api/telegram/answers') { const a = await tg.answers(u.searchParams.get('client')); return a ? json(200, a) : json(404, { error: 'no such client' }); }
       if (p === '/api/telegram/status') return json(200, await tg.status(u.searchParams.get('client')));
       return json(404, { error: 'not found' });
     }

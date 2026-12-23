@@ -2,7 +2,7 @@
 // The bot token is typed by the owner on /telegram, stored encrypted, and never sent back to anyone. The engine sends a reviewed
 // reel here and later asks what was decided. An onboarded client has their own approver: the owner looks first, then the client decides.
 // The engine checks the decision again itself (approval.py): this file can never post anything.
-const crypto = require('crypto'), kv = require('./_store.js');
+const crypto = require('crypto'), kv = require('./_store.js'), talk = require('./_talk.js');
 const { hex, vault } = require('./_vault.js'), V = vault('telegram'), { seal, open } = V, hookKey = c => V.sign(c.enc);
 const CONFIG = 'telegram/config.json', ask = c => `telegram/ask-${c}.json`, whoFile = c => `telegram/who-${c}.json`, pairFile = c => `telegram/pair-${c}.json`, who = c => kv.readJson(whoFile(c)), part = (c, n) => `telegram/part-${c}-${n}`;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/, KEYS = t => ({ inline_keyboard: [[{ text: '✅ Approve', callback_data: 'ok:' + t }, { text: '✏️ Change', callback_data: 'ch:' + t }, { text: '❌ Reject', callback_data: 'no:' + t }]] });
@@ -61,6 +61,7 @@ async function hook(u, secret, same) {
   const from = q ? q.from.id : m && m.from && m.from.id, chat = q ? q.message && q.message.chat.id : m && m.chat.id;
   const mine = p => p && p.user === from && p.chat === chat, people = c.owner ? [c.owner, ...await kv.readAll('telegram/who-')] : [];
   if (!people.some(mine)) { if (q) await tg('answerCallbackQuery', { callback_query_id: q.id, text: 'Sirf owner approve kar sakta hai.', show_alert: true }); return true; }
+  if (q && await talk.tap(tg, q, from, chat)) return true;
   const asks = (await kv.readAll('telegram/ask-')).filter(a => (a.user || c.owner.user) === from);
   if (q) {
     const [act, token] = String(q.data || '').split(':'), a = asks.find(x => x.token === token && x.message_id === q.message.message_id), say = t => tg('answerCallbackQuery', { callback_query_id: q.id, text: t, show_alert: true });
@@ -74,7 +75,8 @@ async function hook(u, secret, same) {
   if (a && m.text) {
     if (a.status !== 'pending') { await tg('sendMessage', { chat_id: chat, text: 'Is reel par faisla ho chuka hai.' }); return true; }
     await decide(tg, a, 'changes', from, m.text.slice(0, 1000)); await tg('sendMessage', { chat_id: chat, text: 'Likh liya. Badlaav ke baad naya version yahin aayega.' });
-  } else if (m) await tg('sendMessage', { chat_id: chat, text: asks.some(x => x.status === 'pending') ? 'Badlaav ke liye video par reply karo, ya Change dabao.' : 'Abhi koi reel approval ke liye nahi hai.' });
+  } else if (m && m.text && await talk.typed(tg, m)) return true;
+  else if (m) await tg('sendMessage', { chat_id: chat, text: asks.some(x => x.status === 'pending') ? 'Badlaav ke liye video par reply karo, ya Change dabao.' : 'Abhi koi reel approval ke liye nahi hai.' });
   return true;
 }
 
@@ -117,9 +119,15 @@ async function send(d) {
   if (old && old.status === 'pending') try { await call(open(c.enc), 'editMessageReplyMarkup', { chat_id: old.chat, message_id: old.message_id }); } catch {}
   await kv.remove(names); return { code: 200, message_id: m.message_id };
 }
+/* updates and questions go to the person who decides for this client: their own approver, or us for our own page */
+async function speak(what, d) {
+  const c = await config(); if (!c || !c.owner) return { code: 409, error: 'Telegram is not connected yet' }; if (!SLUG.test(d.client || '')) return { code: 400, error: 'bad request' };
+  const to = await kv.readJson(`clients/${d.client}.json`) ? await who(d.client) : c.owner; if (!to) return { code: 409, error: 'this client has not connected Telegram yet' };
+  return talk[what]((m, x) => call(open(c.enc), m, x), to, d);
+}
 async function status(client) {
   const ok = SLUG.test(client || ''), [c, a, w, theirs] = await Promise.all([config(), ok ? kv.readJson(ask(client)) : null, ok ? who(client) : null, ok ? kv.readJson(`clients/${client}.json`) : null]);
   const person = p => p ? { user: String(p.user), chat: String(p.chat), name: p.name } : null, owner = c && c.owner, final = theirs ? w : owner;
   return { connected: !!(owner && final), bot: c && c.bot, approver: owner ? person(final) : null, owner: person(owner), decision: c && a ? { run: a.run, token: a.token, status: a.status, stage: a.stage || null, by: a.by, note: a.note } : null };
 }
-module.exports = { setup, hook, upload, send, status, config, invite, tell, who };
+module.exports = { setup, hook, upload, send, speak, answers: c => SLUG.test(c || '') ? talk.answers(c) : null, status, config, invite, tell, who };

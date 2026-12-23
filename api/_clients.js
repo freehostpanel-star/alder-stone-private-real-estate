@@ -12,7 +12,7 @@ async function create(name, taken) {
 }
 async function relink(slug) { const r = await get(slug); if (!r) return {}; const c = code(); r.code = hex(c); await kv.writeJson(file(slug), r); return { slug, code: c }; }
 async function byCode(c, same) { if (!/^[\w-]{32}$/.test(c || '')) return null; const h = hex(c); return (await all()).find(r => same(r.code, h)) || null; }
-async function remove(slug) { const r = await get(slug); if (!r) return; await kv.remove([...await kv.names(`files/${slug}/`), ...['who', 'pair', 'ask'].map(x => `telegram/${x}-${slug}.json`), file(slug)]); await ig.drop(slug); await kv.dropBoard(slug); }
+async function remove(slug) { const r = await get(slug); if (!r) return; await kv.remove([...await kv.names(`files/${slug}/`), ...['who', 'pair', 'ask', 'talk'].map(x => `telegram/${x}-${slug}.json`), file(slug)]); await ig.drop(slug); await kv.dropBoard(slug); }
 
 function clean(f, v) {
   if (f.type === 'one') return f.options.includes(v) ? v : ''; if (f.type === 'many') return (Array.isArray(v) ? v : []).filter(x => f.options.includes(x)).slice(0, 2);

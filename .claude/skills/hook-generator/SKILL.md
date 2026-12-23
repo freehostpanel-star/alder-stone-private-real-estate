@@ -3,7 +3,7 @@ name: hook-generator
 description: Write and judge 5 opening hooks for a reel. Use when writing a reel script or improving a weak opening.
 ---
 
-Write 5 hooks, each a different type:
+Read `research/hooks.md` if it is there: at least 2 of the 5 hooks use a pattern that is proven there, in our own words. Write 5 hooks, each a different type:
 1. Claim they will argue with
 2. A moment they know too well (a chat, a call, a bill)
 3. A sourced number that surprises

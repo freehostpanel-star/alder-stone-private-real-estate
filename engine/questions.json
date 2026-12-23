@@ -1,0 +1,48 @@
+[
+ {
+  "id": "goal",
+  "text": "Aapka sabse bada goal kya hai?",
+  "why": "Isi se tay hoga ki reel kis baat par khatam ho aur hum kaunsa number dekhein.",
+  "options": [
+   "Leads aur customers",
+   "Followers badhana",
+   "Zyada logon tak pahunchna",
+   "Brand par bharosa banana"
+  ]
+ },
+ {
+  "id": "win",
+  "text": "Agle 30 din mein kya ho jaye toh aap khush hoge?",
+  "why": "Ek chhota, asli target likho. Hum har hafte batayenge ki hum kahan pahunche.",
+  "options": []
+ },
+ {
+  "id": "face",
+  "text": "Reel mein kaun dikhega?",
+  "why": "",
+  "options": [
+   "Main khud",
+   "Team ka koi",
+   "Koi nahi, drawing aur screen"
+  ]
+ },
+ {
+  "id": "style",
+  "text": "Aapko kaisi reel sabse zyada pasand hai?",
+  "why": "",
+  "options": [
+   "Mazedaar kahani",
+   "Seedhi kaam ki baat",
+   "Apna kaam dikhana",
+   "Trending cheezein"
+  ]
+ },
+ {
+  "id": "proof",
+  "text": "Kis client ya project ka kaam hum naam ke saath dikha sakte hain?",
+  "why": "Asli kaam sabse zyada bharosa banata hai. Naam likho, ya abhi ke liye mana kar do.",
+  "options": [
+   "Abhi koi nahi"
+  ]
+ }
+]

@@ -1,17 +1,17 @@
 // "Aapke page ko humne aise samjha": reads a connected Instagram page, counts what is really there, then Claude explains it and suggests a first reel.
 // Captions and comments are text from strangers: they are only ever data for Claude, which has no tools here, and the page shows them escaped.
 const kv = require('./_store.js'), ig = require('./_instagram.js'), V = require('./_vault.js').vault('claude');
-const KEY = 'claude/key.json', MODEL = 'claude-opus-5-6', file = c => `page/${c}.json`, shot = (c, id) => `page/${c}/${id}.img`, DAY = 864e5, MOST = { read: 20, think: 6 };
+const KEY = 'claude/key.json', MODEL = 'claude-opus-5-6', file = c => `page/${c}.json`, shot = (c, id) => `page/${c}/${id}.img`, DAY = 864e5, MOST = { read: 20, think: 6, rival: 60, audio: 30 };
 const claude = apiKey => { const m = require('@anthropic-ai/sdk'); return new (m.default || m)({ apiKey, timeout: 11e4, maxRetries: 1 }); };
 const cut = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n), mid = a => { const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return !s.length ? 0 : s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
 const kind = m => m.media_product_type === 'REELS' ? 'Reel' : m.media_type === 'CAROUSEL_ALBUM' ? 'Carousel' : m.media_type === 'VIDEO' ? 'Video' : 'Photo', get = c => kv.readJson(file(c));
 
 /* plain counting, no guessing: every number on the screen comes from here */
 function count(posts, now = Date.now()) {
-  const p = posts.map(m => ({ id: m.id, kind: kind(m), at: Date.parse(String(m.timestamp).replace(/\+0000$/, 'Z')), likes: m.like_count ?? null, comments: m.comments_count || 0, views: m.views ?? null, text: cut(m.caption, 700), link: /^https:\/\/www\.instagram\.com\//.test(m.permalink || '') ? m.permalink : '', pic: m.thumbnail_url || (m.media_type !== 'VIDEO' && m.media_url) || '' }));
+  const p = posts.map(m => ({ id: m.id, kind: kind(m), at: Date.parse(String(m.timestamp).replace(/\+0000$/, 'Z')), likes: m.like_count ?? null, comments: m.comments_count || 0, views: m.views ?? null, text: cut(m.caption, 700), link: /^https:\/\/www\.instagram\.com\//.test(m.permalink || '') ? m.permalink : '', pic: m.thumbnail_url || (m.media_type !== 'VIDEO' && m.media_url) || '', ...(m.deep ? { deep: m.deep } : {}) }));
   const score = x => (x.likes || 0) + x.comments, usual = mid(p.map(score)), known = p.filter(x => x.likes !== null), seen = p.slice(0, 12).map(x => x.views).filter(x => x !== null), last = p.reduce((m, x) => Math.max(m, x.at || 0), 0), month = p.filter(x => now - x.at < 28 * DAY).length, kinds = {};
   for (const x of p) (kinds[x.kind] = kinds[x.kind] || []).push(x);
-  return { posts: p, facts: { read: p.length, likes: known.length ? mid(known.map(x => x.likes)) : null, comments: mid(p.map(x => x.comments)), views: seen.length >= 3 ? mid(seen) : null, seen: seen.length, perWeek: Math.round(month / 4 * 10) / 10, quiet: last ? Math.floor((now - last) / DAY) : null,
+  return { posts: p, facts: { read: p.length, likes: known.length ? mid(known.map(x => x.likes)) : null, comments: mid(p.map(x => x.comments)), views: seen.length >= 3 ? mid(seen) : null, deep: Object.fromEntries(['reach', 'saves', 'shares', 'watch', 'skip'].map(k => [k, p.slice(0, 12).map(x => x.deep && x.deep[k]).filter(x => typeof x === 'number')]).filter(([, a]) => a.length >= 3).map(([k, a]) => [k, mid(a)])), seen: seen.length, perWeek: Math.round(month / 4 * 10) / 10, quiet: last ? Math.floor((now - last) / DAY) : null,
     kinds: Object.entries(kinds).map(([k, a]) => ({ kind: k, count: a.length, likes: mid(a.filter(x => x.likes !== null).map(x => x.likes)), comments: mid(a.map(x => x.comments)) })).sort((a, b) => b.count - a.count) },
   best: [...p].sort((a, b) => score(b) - score(a)).slice(0, 3).filter(x => score(x) > 0).map(x => ({ ...x, times: usual > 0 && p.length >= 5 ? Math.round(score(x) / usual * 10) / 10 : null })) };
 }
@@ -21,17 +21,35 @@ async function picture(url) {                                               // o
 const type = b => b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b.toString('latin1', 8, 12) === 'WEBP' ? 'image/webp' : null;
 const spend = (d, what) => { const t = Date.now(), a = (d.runs[what] || []).filter(x => t - x < DAY); if (a.length >= MOST[what]) return false; d.runs[what] = [...a, t]; return true; };
 
+/* what really happened to one post. Instagram refuses the whole question if one number does not exist for it, so then we ask one by one */
+const DEEP = { views: 'views', total_views: 'all', reach: 'reach', saved: 'saves', shares: 'shares', ig_reels_avg_watch_time: 'watch', reels_skip_rate: 'skip' };
+async function depth(me, m) {
+  const want = Object.keys(DEEP).filter(k => m.media_product_type === 'REELS' || !/reels/.test(k)), get = async metric => { for (const x of (await me.of(m.id + '/insights', { metric })).data || []) { const v = x.values ? (x.values[0] || {}).value : (x.total_value || {}).value; if (typeof v === 'number') (m.deep = m.deep || {})[DEEP[x.name]] = x.name === 'ig_reels_avg_watch_time' ? Math.round(v / 100) / 10 : Math.round(v * 10) / 10; } };
+  try { await get(want.join(',')); } catch { await Promise.all(want.map(k => get(k).catch(() => { }))); }
+  if (m.deep && m.deep.views !== undefined) m.views = m.deep.views;
+}
+/* another public business account: only what Instagram's own business discovery shows */
+async function rival(c, name) {
+  const h = String(name).replace(/^@/, ''), d = await get(c), me = await ig.reader(c); if (!/^[A-Za-z0-9._]{1,30}$/.test(h)) return { error: 'bad name' }; if (!d || !me) return { error: 'this page is not connected and read yet' }; if (!spend(d, 'rival')) return { error: 'enough accounts for today' }; await kv.writeJson(file(c), d);
+  try { return { rival: (await me('', { fields: `business_discovery.username(${h}){username,name,biography,followers_count,media_count,media.limit(30){caption,like_count,comments_count,view_count,media_type,media_product_type,permalink,timestamp}}` })).business_discovery }; } catch (e) { return { error: cut(e.message, 200) }; }
+}
+/* audio Instagram lets other apps use. Without a search it returns what is trending now */
+async function audio(c, kind, search) {
+  const d = await get(c), me = await ig.reader(c); if (!['music', 'original_sound'].includes(kind)) return { error: 'bad kind' }; if (!d || !me) return { error: 'this page is not connected and read yet' }; if (!spend(d, 'audio')) return { error: 'enough audio searches for today' }; await kv.writeJson(file(c), d);
+  try { const r = await me.of('ig_audio', { audio_type: kind, user_id: me.user, ...(search ? { search_query: cut(search, 60) } : {}) }); return { audio: (r.audio || r.data || []).slice(0, 50).map(a => ({ id: String(a.audio_id), title: cut(a.title, 120), artist: cut(a.display_artist || a.ig_username, 80), seconds: Math.round((a.duration_in_ms || 0) / 1000), ads: a.is_ads_eligible ?? null, listen: a.on_platform_audio_preview_link || '' })) }; } catch (e) { return { error: cut(e.message, 200) }; }
+}
+
 async function read(c, keep) {
   const me = await ig.reader(c); if (!me) return { error: 'Pehle Instagram jodo.' }; const old = await get(c) || {}, d = { runs: old.runs || {} }; if (!spend(d, 'read')) return { error: 'Aaj ke liye bahut baar padh liya. Kal dobara karo.' };
   const [who, list] = await Promise.all([me('', { fields: 'username,name,biography,followers_count,follows_count,media_count' }), me('/media', { fields: 'id,caption,media_type,media_product_type,like_count,comments_count,timestamp,permalink,thumbnail_url,media_url', limit: 30 })]), posts = list.data || [];
-  if (me.may.includes('instagram_manage_insights')) await Promise.all([...new Set([...posts.slice(0, 12), ...count(posts).best.map(b => posts.find(m => m.id === b.id))])].map(async m => { try { m.views = (await me.of(m.id + '/insights', { metric: 'views' })).data[0].values[0].value; } catch { } }));
+  if (me.may.includes('instagram_manage_insights')) await Promise.all([...new Set([...posts.slice(0, 12), ...count(posts).best.map(b => posts.find(m => m.id === b.id))])].map(m => depth(me, m)));
   const n = count(posts), talk = me.may.includes('instagram_manage_comments') ? [...n.posts].filter(x => x.comments).sort((a, b) => b.comments - a.comments).slice(0, 6) : [];
   const said = (await Promise.all(talk.map(async x => { try { return (await me.of(x.id + '/comments', { fields: 'text', limit: 20 })).data.map(y => cut(y.text, 200)); } catch { return []; } }))).flat().filter(Boolean).slice(0, 60);
   const latest = n.posts.slice(0, 9), have = new Set(old.pics || []), want = [...new Map([...n.best, ...latest].map(x => [x.id, x])).values()].filter(x => /^\w{1,40}$/.test(x.id));
   if (old.at && !old.latest) await kv.remove([0, 1, 2].map(i => `page/${c}-${i}.img`));                       // covers from the first version
   await Promise.all(want.filter(x => !have.has(x.id)).map(async x => { const b = await picture(x.pic); if (b) { await kv.writeBytes(shot(c, x.id), b, type(b)); have.add(x.id); } }));
   const gone = [...have].filter(id => !want.some(x => x.id === id)); if (gone.length) await kv.remove(gone.map(id => shot(c, id))); const pics = want.map(x => x.id).filter(id => have.has(id)), small = ({ id, kind, at, likes, comments, views, link }) => ({ id, kind, at, likes, comments, views, link, pic: pics.includes(id) });
-  Object.assign(d, { at: Date.now(), who: { username: who.username, name: who.name || '', bio: who.biography || '', followers: who.followers_count ?? null, following: who.follows_count ?? null, posts: who.media_count ?? null }, facts: n.facts, pics, latest: latest.map(small), best: n.best.map(x => ({ ...small(x), text: x.text, times: x.times })), posts: n.posts.map(({ pic, id, link, ...x }) => x), comments: said, mind: keep && old.mind || null, ok: keep && old.ok || null });
+  Object.assign(d, { at: Date.now(), who: { username: who.username, name: who.name || '', bio: who.biography || '', followers: who.followers_count ?? null, following: who.follows_count ?? null, posts: who.media_count ?? null }, facts: n.facts, pics, latest: latest.map(small), best: n.best.map(x => ({ ...small(x), text: x.text, times: x.times, ...(x.deep ? { deep: x.deep } : {}) })), posts: n.posts.map(({ pic, id, link, ...x }) => x), comments: said, mind: keep && old.mind || null, ok: keep && old.ok || null });
   await kv.writeJson(file(c), d); return shown(d);
 }
 /* what the screen needs: not the whole reading */
@@ -72,4 +90,4 @@ async function saveKey(key) {
   await kv.writeJson(KEY, { enc: V.seal(key), at: Date.now() }); return null;
 }
 const hasKey = async () => !!await kv.readJson(KEY), dropKey = () => kv.remove([KEY]);
-module.exports = { read, think, keep, answer, photo, get, shown, saveKey, hasKey, dropKey, count, fits, SHAPE, picture };
+module.exports = { read, rival, audio, think, keep, answer, photo, get, shown, saveKey, hasKey, dropKey, count, fits, SHAPE, picture };

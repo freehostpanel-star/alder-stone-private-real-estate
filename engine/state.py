@@ -78,7 +78,8 @@ class Run:
         self.log(sid, note or status, status)
         if status in ("done", "failed", "skipped"):
             from . import monitor
-            return monitor.check(self, sid)
+            seen = monitor.check(self, sid); live.note(self); return seen
+        live.note(self)
 
     def progress(self, sid, text, pct=None, log=True):
         """What the agent is doing right now. pct is 0-100 when it is really measured. Ignored unless the step is working."""

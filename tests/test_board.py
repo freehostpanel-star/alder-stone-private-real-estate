@@ -24,7 +24,7 @@ def test_every_change_is_sent_and_a_dead_board_never_stops_the_run(make, monkeyp
     class Ok:
         def raise_for_status(self): pass
     monkeypatch.setattr(live, "_quiet_until", 0); monkeypatch.setattr(requests, "post", lambda url, **k: sent.append((url, k)) or Ok())
-    run = Run.create(c); run.step("motion", "working")
+    run = Run.create(c); run.step("motion", "working"); assert sent.pop()[0].endswith("/api/telegram/note")
     assert sent[-1][0] == "https://board.example/api/push" and sent[-1][1]["json"]["run"]["current"] == "motion"
     assert "secret-acme" not in json.dumps(sent[-1][1]["json"]) and "tok-acme" not in json.dumps(sent[-1][1]["json"])
     def dead(*a, **k): raise requests.ConnectionError()
@@ -36,7 +36,7 @@ def test_board_shows_the_page_and_old_runs_still_open(make):
     c = make(); assert board.state(c.slug)["page"] is None
     run = Run.create(c, "x"); post = {"id": "9", "kind": "Reel", "likes": 5, "comments": 1, "views": 90, "link": "", "pic": True, "times": 2, "text": "t" * 300}
     write_json(c.dir / "memory" / "page.json", {"at": 1, "who": {"username": "u"}, "facts": {"likes": 3}, "best": [post], "latest": [post], "comments": ["secret words"]})
-    write_json(run.path("page-plan.json"), {"summary": "s", "findings": [{"what": "a", "proof": "b"}] * 3, "optimize": [{"do": "Fix bio", "why": "w", "paste": "new"}] * 3})
+    write_json(run.path("page-plan.json"), {"summary": "s", "findings": [{"what": "a", "proof": "b"}] * 3, "optimize": [{"do": "Fix bio", "why": "w", "paste": "new"}] * 3, "audience": {"who": "Builders", "why": "24 shares"}})
     run.step("strategist", "done"); assert run.data["monitor"]["checks"]["strategist"]["ok"]
     p = board.state(c.slug)["page"]; assert p["optimize"][0]["do"] == "Fix bio" and len(p["best"][0]["text"]) == 90 and "secret words" not in str(p)
     d = run.data; del d["steps"]["strategist"]; write_json(run.path("run.json"), d); assert Run(c, run.id).data["steps"]["strategist"]["status"] == "skipped"

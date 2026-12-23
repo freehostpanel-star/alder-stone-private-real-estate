@@ -29,7 +29,8 @@ def inspect(run, sid):
     if sid == "strategist":
         p = r(out); f, o = p.get("findings") or [], p.get("optimize") or []; bare = sum(not x.get("proof") for x in f)
         if bare or len(f) < 3: return False, f"{bare} findings have no proof" if bare else "fewer than 3 findings about the page"
-        return len(o) >= 3, f"{len(f)} findings with proof, {len(o)} things to improve"
+        if not (p.get("audience") or {}).get("why"): return False, "it does not say who the page should talk to, and why"
+        return len(o) >= 3, f"audience chosen, {len(f)} findings with proof, {len(o)} things to improve"
     if sid == "researcher":
         t = r(out); bare = sum(not x.get("sources") for x in t)
         return (False, f"{bare} of {len(t)} topics have no source") if bare or not t else (True, f"{len(t)} topics, each with a source")
