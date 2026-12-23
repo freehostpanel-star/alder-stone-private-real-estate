@@ -62,10 +62,10 @@ module.exports = async (req, res) => {
       return json(404, { error: 'not found' });
     }
     if (p === '/instagram/callback') {
-      const who = ig.whose(u.searchParams.get('state'), same), next = who && await people.get(who) ? '/join' : '/clients', code = u.searchParams.get('code');
+      const who = ig.whose(u.searchParams.get('state'), same), theirs = who && await people.get(who), next = theirs ? '/join' : '/clients', code = u.searchParams.get('code');
       if (!who) return send(400, 'text/html', page.closed('Yeh link purana ho gaya. Wapas jaakar Connect Instagram dobara dabao.', '/join'));
       if (!code) return send(200, 'text/html', page.closed('Instagram joda nahi gaya, kyunki permission nahi mili. Dobara koshish kar sakte ho.', next));
-      try { const r = await ig.finish(who, code.replace(/#_$/, ''), req.headers.host); return send(200, 'text/html', page.closed(`@${r.username} jud gaya.`, next, 'Instagram jud gaya')); }
+      try { const r = await ig.finish(who, code, req.headers.host, theirs && theirs.answers.handle); return send(200, 'text/html', page.closed(`@${r.username} jud gaya.`, next, 'Instagram jud gaya')); }
       catch (e) { console.error('instagram:', e.message); return send(200, 'text/html', page.closed('Instagram nahi juda. ' + e.message, next)); }
     }
     if ((p === '/instagram/removed' || p === '/instagram/delete') && req.method === 'POST') { const r = await ig.removed((await body(req)).signed_request, req.headers.host, same); return r ? json(200, r) : json(400, { error: 'not signed by Meta' }); }
@@ -110,13 +110,13 @@ module.exports = async (req, res) => {
       const boards = Object.keys(await store.versions()), f = req.method === 'POST' ? await body(req) : {}, own = async () => { const mine = await people.all(); return boards.filter(b => !mine.some(m => m.slug === b)); }; let made = {};
       if (f.action === 'new') made = await people.create(f.name, boards); if (f.action === 'link') made = await people.relink(String(f.slug));
       if (f.action === 'remove' && SLUG.test(f.slug || '') && f.sure === 'yes') await people.remove(f.slug); if (f.action === 'unlink' && SLUG.test(f.slug || '')) await ig.drop(f.slug);
-      const [mine, app, bot] = await Promise.all([people.all(), ig.app(), tg.config()]), list = await Promise.all(mine.map(r => people.view(r, true)));
-      const ours = await Promise.all((await own()).map(async b => ({ slug: b, instagram: ig.shown(await ig.get(b, true)) })));
+      const [mine, app, bot] = await Promise.all([people.all(), ig.app(), tg.config()]), list = await Promise.all(mine.map(r => people.view(r)));
+      const ours = await Promise.all((await own()).map(async b => ({ slug: b, instagram: ig.shown(await ig.get(b)) })));
       return send(200, 'text/html', page.clients({ list, ours, limit: people.limit(), form: people.FORM, app: !!app, bot, error: made.error, link: made.code && { slug: made.slug, url: `https://${req.headers.host}/join/${made.code}` } }));
     }
     if (p === '/clients/file') { const r = await people.get(SLUG.test(u.searchParams.get('client') || '') ? u.searchParams.get('client') : '-'), f = r && await people.picture(r, u.searchParams.get('kind') || ''); return f ? send(200, f.type, f.bytes) : send(404, 'text/plain', ''); }
     if (p === '/clients/instagram') { const a = await ig.app(), c = u.searchParams.get('client') || ''; if (!a || !Object.keys(await store.versions()).includes(c)) return send(303, 'text/plain', '', { Location: '/instagram' }); return send(303, 'text/plain', '', { Location: ig.start(a, c, req.headers.host) }); }
-    if (p === '/instagram') { const f = req.method === 'POST' ? await body(req) : null, error = f && await ig.saveApp(f.id, f.secret), a = await ig.app(); return send(200, 'text/html', page.instagram({ host: req.headers.host, id: a && a.id, error, saved: f && !error, handles: (await people.all()).map(r => r.answers.handle).filter(Boolean) })); }
+    if (p === '/instagram') { const f = req.method === 'POST' ? await body(req) : null, error = f && await ig.saveApp(f.link, f.secret), a = await ig.app(); return send(200, 'text/html', page.instagram({ host: req.headers.host, id: a && a.id, error, saved: f && !error, handles: (await people.all()).map(r => r.answers.handle).filter(Boolean) })); }
     if (p === '/') return send(200, 'text/html', html('index.html'));
     send(404, 'text/plain', 'not found');
   } catch (e) { console.error(e.message); json(500, { error: 'The board has a problem. Try again in a minute.' }); }

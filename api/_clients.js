@@ -32,5 +32,5 @@ async function finish(r) {
   if (first) try { await tg.tell(`Naya client form poora hua: ${r.answers.business}. Dashboard par Clients kholo.`); } catch (e) { console.error('tell:', e.message); } return [];
 }
 /* everything about one client, without any key */
-async function view(r, renew) { const [i, t, a, b] = await Promise.all([ig.get(r.slug, renew), tg.who(r.slug), ig.app(), tg.config()]); const { code: _, ...rest } = r; return { ...rest, missing: missing(r), instagram: ig.shown(i), telegram: t && { name: t.name }, ready: { instagram: !!a, telegram: !!(b && b.owner) } }; }
+async function view(r) { const [i, t, a, b] = await Promise.all([ig.get(r.slug), tg.who(r.slug), ig.app(), tg.config()]); const { code: _, ...rest } = r; return { ...rest, missing: missing(r), instagram: ig.shown(i), telegram: t && { name: t.name }, ready: { instagram: !!a, telegram: !!(b && b.owner) } }; }
 module.exports = { FORM, FIELDS, limit, all, get, create, relink, byCode, remove, save, upload, picture, finish, view };

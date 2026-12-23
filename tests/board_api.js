@@ -34,7 +34,7 @@ site.listen(0, async () => {
 async function telegram(go, cookie, push, d) {
   const real = global.fetch, sent = [], TOKEN = '123456789:' + 'A'.repeat(35); let n = 100;
   global.fetch = async (url, o) => {
-    if (/^https:\/\/(api|graph)\.instagram\.com/.test(url)) return { json: async () => instagram(String(url), o) };
+    if (/^https:\/\/graph\.facebook\.com/.test(url)) return { json: async () => instagram(String(url), o) };
     if (!String(url).startsWith('https://api.telegram.org')) return real(url, o);
     const [, tok, method] = /bot([^/]+)\/(\w+)$/.exec(url), data = o.body instanceof FormData ? Object.fromEntries(o.body) : JSON.parse(o.body); sent.push([method, data]);
     return { json: async () => tok !== TOKEN ? { ok: false, description: 'Unauthorized' } : { ok: true, result: method === 'getMe' ? { username: 'acme_ok_bot' } : { message_id: /^send/.test(method) ? ++n : n, video: { file_id: 'vid' } } } };
@@ -65,13 +65,14 @@ async function telegram(go, cookie, push, d) {
   await page({ action: 'off' }); assert.equal((await (await api('status?client=acme')).json()).connected, false); global.fetch = real;
 }
 
-/* a pretend Instagram: one good code, a short and a long permission */
-const SECRET = 'a1'.repeat(16), IG = 'LONG-PERMISSION';
-function instagram(url, o) {
-  const f = new URL(url), q = f.searchParams;
-  if (f.pathname === '/oauth/access_token') return o.body.get('code') === 'good' && o.body.get('client_secret') === SECRET ? { data: [{ access_token: 'short', user_id: '77', permissions: 'instagram_business_basic,instagram_business_content_publish' }] } : { error_message: 'bad code' };
-  if (f.pathname === '/access_token') return q.get('access_token') === 'short' ? { access_token: IG, expires_in: 5184000 } : { error: { message: 'no' } };
-  return { id: '700', user_id: '77', username: 'sharma.interiors', account_type: 'BUSINESS', followers_count: 12, media_count: 3 };
+/* a pretend Meta: one good code, and a login that shared one or two accounts */
+const SECRET = 'a1'.repeat(16), IG = 'LONG-PERMISSION', META = { accounts: [{ id: '700', username: 'sharma.interiors' }], scopes: ['instagram_basic', 'instagram_content_publish'] };
+function instagram(url, o = {}) {
+  const f = new URL(url), q = f.searchParams, p = f.pathname.replace('/v27.0/', ''), auth = (o.headers || {}).Authorization, no = m => ({ error: { message: m } });
+  if (p === 'oauth/access_token') return q.get('client_secret') !== SECRET ? no('bad secret') : q.get('grant_type') ? { access_token: 'app' } : q.get('code') === 'good' && /\/instagram\/callback$/.test(q.get('redirect_uri')) ? { access_token: IG } : no('bad code');
+  if (p === 'debug_token') return auth === 'Bearer 1234567890|' + SECRET ? { data: { scopes: META.scopes, expires_at: 0, user_id: '555' } } : no('no');
+  if (auth !== 'Bearer ' + IG || !q.get('appsecret_proof')) return no('no'); if (p === 'me') return { id: '9', client_business_id: '88' };
+  return p === 'me/assigned_instagram_accounts' ? { data: META.accounts } : { id: p, username: META.accounts.find(x => x.id === p).username, biography: 'Kitchens', followers_count: 12, media_count: 3 };
 }
 
 /* one client: private link, form, photos, both connections, owner first and then the client */
@@ -91,9 +92,12 @@ async function onboarding({ go, cookie, push, api, hook, msg, last, sent, video,
   await join('/save', { method: 'POST', body: JSON.stringify({ answers: { goal: 'Naye customer' } }) }); assert.deepEqual((await (await join('/finish', { method: 'POST', body: '{}' })).json()).missing, []); assert.match(last('sendMessage').text, /form poora hua/); assert.equal(last('sendMessage').chat_id, 42);
 
   /* Instagram */
-  assert.equal((await join('/instagram')).status, 409); assert.match(await text(postTo('/instagram', { id: '1234567890', secret: 'short' })), /32 letters/); await postTo('/instagram', { id: '1234567890', secret: SECRET });
-  const to = new URL((await join('/instagram')).headers.get('location')), state = to.searchParams.get('state'); assert.equal(to.origin, 'https://www.instagram.com'); assert.match(to.searchParams.get('redirect_uri'), /\/instagram\/callback$/); assert.ok(!to.href.includes(SECRET));
+  assert.equal((await join('/instagram')).status, 409); const LOGIN = 'https://www.facebook.com/dialog/oauth?client_id=1234567890&config_id=2222222222&response_type=code', app = (link, secret) => text(postTo('/instagram', { link, secret }));
+  assert.match(await app(LOGIN, 'short'), /32 letters/); assert.match(await app(LOGIN.replace('facebook.com', 'facebook.com.evil.example'), SECRET), /not the Login URL/); assert.match(await app(LOGIN, 'b2'.repeat(16)), /does not accept/); assert.ok(!F['instagram/app.json']); assert.match(await app(LOGIN, SECRET), /Saved/);
+  const to = new URL((await join('/instagram')).headers.get('location')), state = to.searchParams.get('state'); assert.equal(to.origin, 'https://www.facebook.com'); assert.equal(to.searchParams.get('config_id'), '2222222222'); assert.match(to.searchParams.get('redirect_uri'), /\/instagram\/callback$/); assert.ok(!to.href.includes(SECRET));
   const cb = (c, st) => go('/instagram/callback?' + new URLSearchParams({ code: c, state: st })), bad = state.replace(slug, 'acme'); assert.equal((await cb('good', bad)).status, 400); assert.match(await text(cb('wrong', state)), /nahi juda/); assert.ok(!Object.keys(F).some(k => k.startsWith('instagram/acct')));
+  META.scopes = ['instagram_basic']; assert.match(await text(cb('good', state)), /permission nahi mili/); META.scopes.push('instagram_content_publish'); const only = META.accounts; META.accounts = []; assert.match(await text(cb('good', state)), /Koi Business/);
+  META.accounts = [{ id: '1', username: 'a' }, { id: '2', username: 'b' }]; assert.match(await text(cb('good', state)), /sirf ek account/); META.accounts = only; assert.ok(!Object.keys(F).some(k => k.startsWith('instagram/acct')));
   assert.match(await text(cb('good', state)), /@sharma\.interiors jud gaya/); assert.ok(!JSON.stringify(F).includes(IG) && !JSON.stringify(F).includes(SECRET)); assert.equal((await go('/api/clients')).status, 401);
   s = await (await engine('/' + slug)).json(); assert.equal(s.instagram.username, 'sharma.interiors'); assert.ok(!JSON.stringify(s).includes('enc')); assert.equal((await engine('/' + slug + '/file?kind=logo')).headers.get('content-type'), 'image/png');
 

@@ -1,43 +1,44 @@
-// "Connect Instagram". The person signs in on Instagram's own page; we only get a permission token, stored sealed. Nothing here can post.
+// "Connect Instagram" with Meta's Unified Login (Facebook Login for Business). The person signs in on Meta's own page, with Instagram
+// or Facebook; we only get a permission token, stored sealed. Nothing here can post.
+// Docs: developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started
 const crypto = require('crypto'), kv = require('./_store.js'), { hex, vault } = require('./_vault.js'), V = vault('instagram');
-const APP = 'instagram/app.json', acct = c => `instagram/acct-${c}.json`, back = host => `https://${host}/instagram/callback`, DAY = 864e5;
-const SCOPES = ['instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_insights'];
-const app = () => kv.readJson(APP);
+const APP = 'instagram/app.json', acct = c => `instagram/acct-${c}.json`, back = host => `https://${host}/instagram/callback`, G = 'https://graph.facebook.com/v27.0/', PUBLISH = 'instagram_content_publish';
+const app = () => kv.readJson(APP), proof = (token, secret) => crypto.createHmac('sha256', secret).update(token).digest('hex');
 
-async function ask(url, form) {
-  let d; try { d = await (await fetch(url, form ? { method: 'POST', body: new URLSearchParams(form) } : {})).json(); } catch { throw new Error('Instagram did not answer'); }   // the address can hold a key: never repeat it
-  const e = d.error || d.error_message && { message: d.error_message }; if (e) throw new Error('Instagram: ' + String(e.message || e).slice(0, 200)); return d;
+async function ask(path, q, token) {
+  let d; try { d = await (await fetch(G + path + '?' + new URLSearchParams(q), token ? { headers: { Authorization: 'Bearer ' + token } } : {})).json(); } catch { throw new Error('Meta did not answer'); }   // the address can hold a key: never repeat it
+  if (d.error) throw new Error('Meta: ' + String(d.error.message || 'unknown problem').slice(0, 200)); return d;
 }
-async function saveApp(id, secret) {
-  id = String(id || '').trim(); secret = String(secret || '').trim();
-  if (!/^\d{8,20}$/.test(id)) return 'The app ID is a long number. Copy it again.'; if (!/^[0-9a-f]{32}$/i.test(secret)) return 'The app secret has 32 letters and numbers. Press Show in Meta, then copy it again.';
-  await kv.writeJson(APP, { id, enc: V.seal(secret), at: Date.now() }); return null;
+/* the owner pastes the Login URL from Meta: it holds the app ID and the configuration ID. Only the app secret is a secret. */
+async function saveApp(link, secret) {
+  let u; try { u = new URL(String(link || '').trim()); } catch { return 'Copy the whole Login URL from Meta. It starts with https://www.facebook.com/'; }
+  const id = u.searchParams.get('client_id') || '', config = u.searchParams.get('config_id') || ''; secret = String(secret || '').trim();
+  if (!/(^|\.)facebook\.com$/.test(u.hostname) || !/^\d{8,20}$/.test(id) || !/^\d{8,20}$/.test(config)) return 'This is not the Login URL. In Meta press Copy next to Login URL.';
+  if (!/^[0-9a-f]{32}$/i.test(secret)) return 'The app secret has 32 letters and numbers. Press Show in Meta, then copy it again.';
+  try { await ask('oauth/access_token', { client_id: id, client_secret: secret, grant_type: 'client_credentials' }); } catch (e) { return 'Meta does not accept this secret for this app. Copy it from App settings, Basic. (' + e.message + ')'; }
+  await kv.writeJson(APP, { id, config, enc: V.seal(secret), at: Date.now() }); return null;
 }
 /* the state proves that the link was made here, for this client, in the last 30 minutes */
 function start(a, client, host) {
   const s = [client, Date.now() + 18e5, crypto.randomBytes(9).toString('base64url')].join('.');
-  return 'https://www.instagram.com/oauth/authorize?' + new URLSearchParams({ client_id: a.id, redirect_uri: back(host), response_type: 'code', scope: SCOPES.join(','), state: s + '.' + V.sign('state|' + s) });
+  return 'https://www.facebook.com/dialog/oauth?' + new URLSearchParams({ client_id: a.id, config_id: a.config, redirect_uri: back(host), response_type: 'code', prompt: 'login', state: s + '.' + V.sign('state|' + s) });
 }
 function whose(state, same) { const p = String(state || '').split('.'); return p.length === 4 && same(p[3], V.sign('state|' + p.slice(0, 3).join('.'))) && +p[1] > Date.now() ? p[0] : null; }
-async function finish(client, code, host) {
-  const a = await app(), secret = V.open(a.enc); let t = await ask('https://api.instagram.com/oauth/access_token', { client_id: a.id, client_secret: secret, grant_type: 'authorization_code', redirect_uri: back(host), code });
-  if (Array.isArray(t.data)) t = t.data[0];
-  const allowed = [].concat(t.permissions || []).join(',').split(',').map(x => x.trim()).filter(Boolean), q = o => new URLSearchParams(o);
-  if (allowed.length && !allowed.includes(SCOPES[1])) throw new Error('Permission to post was switched off. Connect again and leave it on.');
-  const l = await ask('https://graph.instagram.com/access_token?' + q({ grant_type: 'ig_exchange_token', client_secret: secret, access_token: t.access_token }));
-  return keep(client, l.access_token, l.expires_in, { ids: [String(t.user_id || '')] });
-}
-async function keep(client, token, seconds, more) {
-  const m = await ask('https://graph.instagram.com/me?' + new URLSearchParams({ fields: 'id,user_id,username,name,account_type,followers_count,media_count', access_token: token }));
-  const r = { ...more, enc: V.seal(token), ids: [...new Set([...more.ids, String(m.id || ''), String(m.user_id || '')])].filter(Boolean), user: String(m.user_id || m.id), username: m.username, name: m.name || '', type: m.account_type || '', followers: m.followers_count ?? null, posts: m.media_count ?? null, at: Date.now(), until: Date.now() + (seconds || 5184e3) * 1000 };
+const plain = h => String(h || '').trim().toLowerCase().replace(/^.*instagram\.com\//, '').replace(/^@/, '').replace(/[/?\s].*$/, '');
+async function finish(client, code, host, handle) {
+  const a = await app(), secret = V.open(a.enc), t = (await ask('oauth/access_token', { client_id: a.id, client_secret: secret, redirect_uri: back(host), code })).access_token, me = (path, q = {}) => ask(path, { ...q, appsecret_proof: proof(t, secret) }, t);
+  const [info, who, list] = await Promise.all([ask('debug_token', { input_token: t }, `${a.id}|${secret}`), me('me', { fields: 'client_business_id' }), me('me/assigned_instagram_accounts', { fields: 'id,username' })]);
+  const d = info.data || {}, all = list.data || [];
+  if (d.scopes && !d.scopes.includes(PUBLISH)) throw new Error('Post karne ki permission nahi mili. Dobara connect karo aur sab permission on rakho.');
+  if (!all.length) throw new Error('Koi Business ya Creator account nahi mila. Instagram mein account type badlo, phir dobara connect karo.');
+  const one = all.find(x => plain(x.username) === plain(handle)) || (all.length === 1 ? all[0] : null); if (!one) throw new Error('Ek se zyada account chune gaye. Dobara connect karo aur sirf ek account chuno.');
+  const m = await me(one.id, { fields: 'username,name,biography,followers_count,media_count' });
+  const r = { enc: V.seal(t), user: String(one.id), business: String(who.client_business_id || ''), config: a.config, ids: [who.id, who.client_business_id, one.id, d.user_id].filter(Boolean).map(String), username: m.username || one.username, name: m.name || '', bio: m.biography || '',
+    followers: m.followers_count ?? null, posts: m.media_count ?? null, may: d.scopes || [], at: Date.now(), until: d.expires_at ? d.expires_at * 1000 : null };
   await kv.writeJson(acct(client), r); return r;
 }
-/* a permission lasts 60 days. Opening the clients page renews it once a week. */
-async function get(client, renew) {
-  const r = await kv.readJson(acct(client)); if (!r || !renew || Date.now() - r.at < 7 * DAY || Date.now() > r.until) return r;
-  try { const t = await ask('https://graph.instagram.com/refresh_access_token?' + new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: V.open(r.enc) })); return await keep(client, t.access_token, t.expires_in, { ids: r.ids }); } catch (e) { return { ...r, problem: e.message }; }
-}
-const shown = r => r && { username: r.username, name: r.name, type: r.type, followers: r.followers, posts: r.posts, user: r.user, until: r.until, works: Date.now() < r.until && !r.problem }, drop = client => kv.remove([acct(client)]);
+const get = client => kv.readJson(acct(client)), drop = client => kv.remove([acct(client)]);
+const shown = r => r && { username: r.username, name: r.name, bio: r.bio, followers: r.followers, posts: r.posts, user: r.user, insights: (r.may || []).includes('instagram_manage_insights'), until: r.until, works: !r.until || Date.now() < r.until };
 /* Meta calls this when someone removes our app or asks for their data to be deleted. The message is signed with the app secret. */
 async function removed(signed, host, same) {
   const a = await app(), [sig, data] = String(signed || '').split('.'); if (!a || !data) return null;
@@ -46,4 +47,4 @@ async function removed(signed, host, same) {
   for (const n of await kv.names('instagram/acct-')) { const r = await kv.readJson(n); if (r && r.ids.includes(id)) await kv.remove([n]); }
   return { url: `https://${host}/instagram/deleted`, confirmation_code: hex('gone|' + id).slice(0, 16) };
 }
-module.exports = { app, saveApp, start, whose, finish, get, shown, drop, removed, back };
+module.exports = { app, saveApp, start, whose, finish, get, shown, drop, removed };
