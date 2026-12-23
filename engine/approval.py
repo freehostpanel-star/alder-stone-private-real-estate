@@ -55,7 +55,7 @@ def decide(run, status, user_id, note=""):
     write_json(run.path("approval.json"), a)
     if status == "changes":
         run.update(fix_round=0)          # you asked, so the fix budget starts again
-    label = {"approved": "approved", "rejected": "rejected", "changes": "changes asked: " + note}[status]
+    label = {"approved": "approved", "rejected": "rejected", "changes": "asked for a change"}[status]
     run.step("approval", "done" if status == "approved" else "failed", label)
     return a
 

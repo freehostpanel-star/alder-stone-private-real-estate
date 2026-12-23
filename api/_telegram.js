@@ -118,7 +118,7 @@ async function posted(a, r) {
 async function show(a) {
   const s = await kv.load(a.client); if (!s) return; const d = JSON.parse(s), r = d.run; if (!r || r.id !== a.run || r.steps.approval.status !== 'working') return;
   if (a.status === 'pending') { r.steps.approval.note = 'waiting for the client'; d.synced = new Date().toISOString(); r.events = [...r.events, { at: d.synced, who: 'approval', text: 'you said yes, sent to the client', status: 'working' }]; await kv.save(a.client, JSON.stringify(d), Date.now() + '-' + crypto.randomBytes(3).toString('hex'), true); return; }
-  const text = { approved: 'approved', rejected: 'rejected', changes: 'changes asked: ' + a.note }[a.status], ok = a.status === 'approved';
+  const text = { approved: 'approved', rejected: 'rejected', changes: 'asked for a change' }[a.status], ok = a.status === 'approved';
   Object.assign(r.steps.approval, { status: ok ? 'done' : 'failed', note: text, ended: a.at }); r.current = null; r.next = ok ? 'publisher' : 'approval'; d.synced = a.at;
   r.events = [...r.events, { at: a.at, who: 'approval', text, status: ok ? 'done' : 'failed' }]; r.details.approval = { badge: { approved: 'Yes', rejected: 'No', changes: 'Change' }[a.status], good: ok };
   await kv.save(a.client, JSON.stringify(d), Date.now() + '-' + crypto.randomBytes(3).toString('hex'), true);
