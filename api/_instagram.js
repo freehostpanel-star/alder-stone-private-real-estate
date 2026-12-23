@@ -3,6 +3,7 @@
 // Docs: developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started
 const crypto = require('crypto'), kv = require('./_store.js'), { hex, vault } = require('./_vault.js'), V = vault('instagram');
 const APP = 'instagram/app.json', acct = c => `instagram/acct-${c}.json`, back = host => `https://${host}/instagram/callback`, G = 'https://graph.facebook.com/v27.0/', PUBLISH = 'instagram_content_publish';
+const PAGE = c => [`page/${c}.json`, ...[0, 1, 2].map(n => `page/${c}-${n}.img`)];   // what we read from the page goes when the connection goes
 const app = () => kv.readJson(APP), proof = (token, secret) => crypto.createHmac('sha256', secret).update(token).digest('hex');
 
 async function ask(path, q, token) {
@@ -37,14 +38,19 @@ async function finish(client, code, host, handle) {
     followers: m.followers_count ?? null, posts: m.media_count ?? null, may: d.scopes || [], at: Date.now(), until: d.expires_at ? d.expires_at * 1000 : null };
   await kv.writeJson(acct(client), r); return r;
 }
-const get = client => kv.readJson(acct(client)), drop = client => kv.remove([acct(client)]);
+/* read-only door to one connected page. The key never leaves this file. */
+async function reader(client) {
+  const [r, a] = await Promise.all([get(client), app()]); if (!r || !a) return null; const t = V.open(r.enc), p = proof(t, V.open(a.enc)), of = (path, q = {}) => ask(path, { ...q, appsecret_proof: p }, t);
+  return Object.assign((path, q) => of(r.user + path, q), { of, may: r.may || [] });
+}
+const get = client => kv.readJson(acct(client)), drop = client => kv.remove([acct(client), ...PAGE(client)]);
 const shown = r => r && { username: r.username, name: r.name, bio: r.bio, followers: r.followers, posts: r.posts, user: r.user, insights: (r.may || []).includes('instagram_manage_insights'), until: r.until, works: !r.until || Date.now() < r.until };
 /* Meta calls this when someone removes our app or asks for their data to be deleted. The message is signed with the app secret. */
 async function removed(signed, host, same) {
   const a = await app(), [sig, data] = String(signed || '').split('.'); if (!a || !data) return null;
   if (!same(sig, crypto.createHmac('sha256', V.open(a.enc)).update(data).digest('base64url'))) return null;
   const id = String(JSON.parse(Buffer.from(data, 'base64url').toString('utf8')).user_id);
-  for (const n of await kv.names('instagram/acct-')) { const r = await kv.readJson(n); if (r && r.ids.includes(id)) await kv.remove([n]); }
+  for (const n of await kv.names('instagram/acct-')) { const r = await kv.readJson(n); if (r && r.ids.includes(id)) await drop(n.slice(15, -5)); }
   return { url: `https://${host}/instagram/deleted`, confirmation_code: hex('gone|' + id).slice(0, 16) };
 }
-module.exports = { app, saveApp, start, whose, finish, get, shown, drop, removed };
+module.exports = { reader, app, saveApp, start, whose, finish, get, shown, drop, removed };

@@ -1,6 +1,6 @@
 // The online board. One password-protected page; the engine posts the run here and the page reads it every second or two.
 // Needs: BOARD_PASSWORD (to watch), BOARD_KEY (for the engine to send), and a private Blob store connected in Vercel.
-const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
+const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
 const DAYS = 30, MAX = 700000, SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const env = () => ({ pass: process.env.BOARD_PASSWORD || '', key: process.env.BOARD_KEY || '' });
 const hash = s => crypto.createHash('sha256').update(String(s)).digest(), same = (a, b) => crypto.timingSafeEqual(hash(a), hash(b));
@@ -19,6 +19,14 @@ async function body(req) {
   if (req.body !== undefined) return req.body;
   let s = ''; for await (const c of req) { s += c; if (s.length > MAX * 2) throw new Error('too big'); }
   return /json/.test(req.headers['content-type']) ? JSON.parse(s) : Object.fromEntries(new URLSearchParams(s));
+}
+/* "how we understand your page": the same screen for the client (their own page only) and for the owner */
+async function pageOf(what, slug, about, req, u) {
+  const post = req.method === 'POST', out = r => [r && r.error ? 409 : 200, r];
+  if (what === '/state') return [200, { page: mind.shown(await mind.get(slug)), instagram: ig.shown(await ig.get(slug)), claude: await mind.hasKey() }];
+  if (what === '/read' && post) return out(await mind.read(slug)); if (what === '/think' && post) return out(await mind.think(slug, about));
+  if (what === '/answer' && post) { const b = await body(req), r = await mind.answer(slug, b.yes, b.note); return r ? [200, { ok: r }] : [409, { error: 'Pehle page samajhna hoga.' }]; }
+  return [404, { error: 'not found' }];
 }
 module.exports = async (req, res) => {
   const u = new URL(req.url, 'http://x'), p = (u.searchParams.get('path') || u.pathname).replace(/\/+$/, '') || '/', E = env();
@@ -53,6 +61,12 @@ module.exports = async (req, res) => {
       if (!r) return p === '/join' || !post && p !== '/join/state' ? send(404, 'text/html', page.closed('Apna private link dobara kholo, jo ScaleDen ne bheja tha.')) : json(401, { error: 'Link dobara kholo.' });
       if (p === '/join') return send(200, 'text/html', html('join.html'));
       if (p === '/join/state') return json(200, { form: people.FORM, ...await people.view(r) });
+      if (p === '/join/page') return send(200, 'text/html', html('page.html'));
+      if (p === '/join/page/shot') { const f = await mind.photo(r.slug, u.searchParams.get('n')); return f ? send(200, f.type, f.bytes) : send(404, 'text/plain', ''); }
+      if (p.startsWith('/join/page/')) {
+        const [code, d] = await pageOf(p.slice(10), r.slug, r.answers, req, u); if (d.ok && p.endsWith('/answer')) try { await tg.tell(`${r.answers.business || r.name}: ${d.ok.yes ? 'client ne kaha, aapne mera page sahi samjha.' : 'client ne page ki samajh mein yeh badlav bataya:'}${d.ok.note ? '\n\n' + d.ok.note : ''}`); } catch (e) { console.error('tell:', e.message); }
+        return json(code, d);
+      }
       if (p === '/join/save' && post) return json(200, { ok: !!await people.save(r, (await body(req)).answers) });
       if (p === '/join/file' && post) { const error = await people.upload(r, u.searchParams.get('kind'), await bytes(req)); return json(error ? 400 : 200, { error }); }
       if (p === '/join/file') { const f = await people.picture(r, u.searchParams.get('kind') || ''); return f ? send(200, f.type, f.bytes) : send(404, 'text/plain', ''); }
@@ -65,7 +79,8 @@ module.exports = async (req, res) => {
       const who = ig.whose(u.searchParams.get('state'), same), theirs = who && await people.get(who), next = theirs ? '/join' : '/clients', code = u.searchParams.get('code');
       if (!who) return send(400, 'text/html', page.closed('Yeh link purana ho gaya. Wapas jaakar Connect Instagram dobara dabao.', '/join'));
       if (!code) return send(200, 'text/html', page.closed('Instagram joda nahi gaya, kyunki permission nahi mili. Dobara koshish kar sakte ho.', next));
-      try { const r = await ig.finish(who, code, req.headers.host, theirs && theirs.answers.handle); return send(200, 'text/html', page.closed(`@${r.username} jud gaya.`, next, 'Instagram jud gaya')); }
+      try { const r = await ig.finish(who, code, req.headers.host, theirs && theirs.answers.handle); if (theirs && !theirs.answers.handle) await people.save(theirs, { handle: '@' + r.username });
+        return send(200, 'text/html', page.closed(`@${r.username} jud gaya. Ab dekho hum aapke page ko kaise samajhte hain.`, theirs ? '/join/page' : '/clients/page?client=' + who, 'Instagram jud gaya')); }
       catch (e) { console.error('instagram:', e.message); return send(200, 'text/html', page.closed('Instagram nahi juda. ' + e.message, next)); }
     }
     if ((p === '/instagram/removed' || p === '/instagram/delete') && req.method === 'POST') { const r = await ig.removed((await body(req)).signed_request, req.headers.host, same); return r ? json(200, r) : json(400, { error: 'not signed by Meta' }); }
@@ -77,6 +92,12 @@ module.exports = async (req, res) => {
       const r = SLUG.test(slug) && await people.get(slug); if (!r) return json(404, { error: 'no such client' });
       if (what === 'file') { const f = await people.picture(r, u.searchParams.get('kind') || ''); return f ? send(200, f.type, f.bytes) : json(404, { error: 'no such file' }); }
       return json(200, await people.view(r));
+    }
+    if (p.startsWith('/api/page/')) {                                       // the engine reads what the page shows, and may write the understanding itself
+      if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
+      const slug = p.slice(10); if (!SLUG.test(slug)) return json(404, { error: 'no such page' });
+      if (req.method === 'POST') { const b = await body(req), r = b.read ? await mind.read(slug) : await mind.keep(slug, b.mind); return json(r.error ? 409 : 200, r); }
+      const d = await mind.get(slug); return d ? json(200, d) : json(404, { error: 'not read yet' });
     }
     if (p === '/api/telegram/hook' && req.method === 'POST') {
       const u = await body(req); try { if (!await tg.hook(u, req.headers['x-telegram-bot-api-secret-token'], same)) return json(401, { error: 'no' }); } catch (e) { console.error('hook:', e.message); }
@@ -110,10 +131,17 @@ module.exports = async (req, res) => {
       const boards = Object.keys(await store.versions()), f = req.method === 'POST' ? await body(req) : {}, own = async () => { const mine = await people.all(); return boards.filter(b => !mine.some(m => m.slug === b)); }; let made = {};
       if (f.action === 'new') made = await people.create(f.name, boards); if (f.action === 'link') made = await people.relink(String(f.slug));
       if (f.action === 'remove' && SLUG.test(f.slug || '') && f.sure === 'yes') await people.remove(f.slug); if (f.action === 'unlink' && SLUG.test(f.slug || '')) await ig.drop(f.slug);
-      const [mine, app, bot] = await Promise.all([people.all(), ig.app(), tg.config()]), list = await Promise.all(mine.map(r => people.view(r)));
+      const [mine, app, bot, claude] = await Promise.all([people.all(), ig.app(), tg.config(), mind.hasKey()]), list = await Promise.all(mine.map(r => people.view(r)));
       const ours = await Promise.all((await own()).map(async b => ({ slug: b, instagram: ig.shown(await ig.get(b)) })));
-      return send(200, 'text/html', page.clients({ list, ours, limit: people.limit(), form: people.FORM, app: !!app, bot, error: made.error, link: made.code && { slug: made.slug, url: `https://${req.headers.host}/join/${made.code}` } }));
+      return send(200, 'text/html', page.clients({ list, ours, limit: people.limit(), form: people.FORM, app: !!app, bot, claude, error: made.error, link: made.code && { slug: made.slug, url: `https://${req.headers.host}/join/${made.code}` } }));
     }
+    if (p === '/clients/page' || p.startsWith('/clients/page/')) {
+      const c = u.searchParams.get('client') || '', r = SLUG.test(c) && await people.get(c); if (!r && !Object.keys(await store.versions()).includes(c)) return send(404, 'text/plain', 'not found');
+      if (p === '/clients/page') return send(200, 'text/html', html('page.html'));
+      if (p === '/clients/page/shot') { const f = await mind.photo(c, u.searchParams.get('n')); return f ? send(200, f.type, f.bytes) : send(404, 'text/plain', ''); }
+      return json(...await pageOf(p.slice(13), c, r && r.answers, req, u));
+    }
+    if (p === '/claude') { const f = req.method === 'POST' ? await body(req) : {}; if (f.action === 'off') await mind.dropKey(); const error = f.action === 'key' ? await mind.saveKey(f.key) : null; return send(200, 'text/html', page.claude({ on: await mind.hasKey(), error, saved: f.action === 'key' && !error })); }
     if (p === '/clients/file') { const r = await people.get(SLUG.test(u.searchParams.get('client') || '') ? u.searchParams.get('client') : '-'), f = r && await people.picture(r, u.searchParams.get('kind') || ''); return f ? send(200, f.type, f.bytes) : send(404, 'text/plain', ''); }
     if (p === '/clients/instagram') { const a = await ig.app(), c = u.searchParams.get('client') || ''; if (!a || !Object.keys(await store.versions()).includes(c)) return send(303, 'text/plain', '', { Location: '/instagram' }); return send(303, 'text/plain', '', { Location: ig.start(a, c, req.headers.host) }); }
     if (p === '/instagram') { const f = req.method === 'POST' ? await body(req) : null, error = f && await ig.saveApp(f.link, f.secret), a = await ig.app(); return send(200, 'text/html', page.instagram({ host: req.headers.host, id: a && a.id, error, saved: f && !error, handles: (await people.all()).map(r => r.answers.handle).filter(Boolean) })); }

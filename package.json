@@ -2,5 +2,5 @@
   "name": "agent-board",
   "private": true,
   "description": "Packages for the online board in api/. The content engine itself is Python.",
-  "dependencies": { "@vercel/blob": "3.0.1", "@vercel/functions": "4.0.8" }
+  "dependencies": { "@anthropic-ai/sdk": "1.25.0", "@vercel/blob": "3.0.1", "@vercel/functions": "4.0.8" }
 }
