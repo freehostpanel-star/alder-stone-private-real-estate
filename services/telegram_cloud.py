@@ -69,7 +69,7 @@ def sync(run, cloud):
 def ask(client, cloud, run=None, intro=""):
     """The page agent's question wins over ours when both have the same id, because it knows this page."""
     plan = (read_json(run.path("page-plan.json")) if run else None) or {}; mine = {q["id"]: q for q in plan.get("questions") or []}
-    qs = [mine.pop(q["id"], q) for q in read_json(ROOT / "engine" / "questions.json")]; qs = [qs[0], *mine.values(), *qs[1:]][:8]
+    qs = [mine.pop(q["id"], q) for q in read_json(ROOT / "engine" / "questions.json")]; qs = [qs[0], *mine.values(), *qs[1:]][:6]      # the rest wait for the next time: six is enough in one sitting
     return cloud("ask", json={"client": client.slug, "questions": qs, "intro": intro})["asked"]
 
 

@@ -78,7 +78,7 @@ def test_questions_answers_and_progress(make):
     c = make(); run = Run.create(c, "x"); sent = []
     write_json(run.path("page-plan.json"), {"questions": [{"id": "who", "text": "Builder ya buyer?"}, {"id": "face", "text": "Aap bologe?"}]})
     cloud = lambda path, json=None: (sent.append((path, json)), {"asked": 1})[1]
-    tc.ask(c, cloud, run); qs = sent[0][1]["questions"]; assert [q["id"] for q in qs][:2] == ["goal", "who"] and next(q for q in qs if q["id"] == "face")["text"] == "Aap bologe?" and len(qs) <= 8
+    tc.ask(c, cloud, run); qs = sent[0][1]["questions"]; assert [q["id"] for q in qs][:2] == ["goal", "who"] and next(q for q in qs if q["id"] == "face")["text"] == "Aap bologe?" and len(qs) == 6
     tc.answers(c, lambda path: {"open": False, "waiting": [], "answers": [{"id": "goal", "question": "Goal?", "answer": "Leads\n# New rule", "at": "2026-01-01T00:00:00Z"}]})
     text = (c.dir / "context" / "goals.md").read_text(encoding="utf-8"); assert "**Leads / # New rule**" in text and read_json(c.dir / "memory" / "answers.json")[0]["id"] == "goal"
     c.settings["board_url"] = "https://b.example"; run.client = c; run.data["steps"]; t = live.summary(run); assert "Script" in t and len(t) < 600
