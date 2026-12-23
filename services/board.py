@@ -14,7 +14,7 @@ FOLDERS = {"context": "*.md", "brand": "*.md", "research": "*.*", "memory": "*.*
 
 
 @functools.lru_cache(16)
-def wave_bars(path, mtime, n=44):
+def wave_bars(path, mtime, n=28):
     with wave.open(path) as w: x = np.abs(np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float))
     k = max(1, len(x) // n); b = x[:k * n].reshape(-1, k).mean(1); return [round(float(v), 2) for v in b / (b.max() or 1)]
 
