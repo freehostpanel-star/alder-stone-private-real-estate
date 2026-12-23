@@ -1,6 +1,6 @@
 ---
 name: voiceover
-description: Step 5. Records the voiceover and makes sure it sounds natural.
+description: Step 6. Records the voiceover and makes sure it sounds natural.
 tools: Read, Edit, Bash
 ---
 

@@ -9,7 +9,7 @@ from services import competitors
 
 def test_resume_and_reset(make):
     run = Run.create(make(), "x")
-    for s in ("researcher", "competitor", "validator"): run.step(s, "done")
+    for s in ("strategist", "researcher", "competitor", "validator"): run.step(s, "done")
     assert run.next_step() == "script-writer"
     run.step("competitor", "working"); assert run.data["steps"]["validator"]["status"] == "next" and run.data["steps"]["researcher"]["status"] == "done"
 

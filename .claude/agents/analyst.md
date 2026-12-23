@@ -1,6 +1,6 @@
 ---
 name: analyst
-description: Step 12. Reads real results and writes what to repeat and what to stop into learnings.md.
+description: Step 13. Reads real results and writes what to repeat and what to stop into learnings.md.
 tools: Read, Edit, Bash, Glob
 ---
 

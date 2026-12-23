@@ -1,6 +1,6 @@
 ---
 name: publisher
-description: Step 11. Queues the reviewed reel for the owner's approval and reports what happened to it. Never approves.
+description: Step 12. Queues the reviewed reel for the owner's approval and reports what happened to it. Never approves.
 tools: Read, Bash
 ---
 

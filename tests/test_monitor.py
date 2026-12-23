@@ -28,7 +28,7 @@ def test_time_adds_up_over_fix_rounds(make):
 
 
 def test_monitor_catches_missing_unsourced_and_out_of_order(make):
-    run = Run.create(make(), "x"); assert run.step("researcher", "done") == (False, "topics.json is missing")
+    run = Run.create(make(), "x"); run.step("strategist", "skipped", "no page"); assert run.step("researcher", "done") == (False, "topics.json is missing")
     write_json(run.path("topics.json"), [{"topic": "a", "sources": []}, {"topic": "b", "sources": ["https://x"]}])
     assert run.step("researcher", "done") == (False, "1 of 2 topics have no source")
     write_json(run.path("topics.json"), [{"topic": "b", "sources": ["https://x"], "scores": {"demand": 1}}]); assert run.step("researcher", "done")[0]

@@ -29,3 +29,14 @@ def test_every_change_is_sent_and_a_dead_board_never_stops_the_run(make, monkeyp
     assert "secret-acme" not in json.dumps(sent[-1][1]["json"]) and "tok-acme" not in json.dumps(sent[-1][1]["json"])
     def dead(*a, **k): raise requests.ConnectionError()
     monkeypatch.setattr(requests, "post", dead); run.step("motion", "done"); assert run.data["steps"]["motion"]["status"] == "done"
+
+
+def test_board_shows_the_page_and_old_runs_still_open(make):
+    from services import board
+    c = make(); assert board.state(c.slug)["page"] is None
+    run = Run.create(c, "x"); post = {"id": "9", "kind": "Reel", "likes": 5, "comments": 1, "views": 90, "link": "", "pic": True, "times": 2, "text": "t" * 300}
+    write_json(c.dir / "memory" / "page.json", {"at": 1, "who": {"username": "u"}, "facts": {"likes": 3}, "best": [post], "latest": [post], "comments": ["secret words"]})
+    write_json(run.path("page-plan.json"), {"summary": "s", "findings": [{"what": "a", "proof": "b"}] * 3, "optimize": [{"do": "Fix bio", "why": "w", "paste": "new"}] * 3})
+    run.step("strategist", "done"); assert run.data["monitor"]["checks"]["strategist"]["ok"]
+    p = board.state(c.slug)["page"]; assert p["optimize"][0]["do"] == "Fix bio" and len(p["best"][0]["text"]) == 90 and "secret words" not in str(p)
+    d = run.data; del d["steps"]["strategist"]; write_json(run.path("run.json"), d); assert Run(c, run.id).data["steps"]["strategist"]["status"] == "skipped"

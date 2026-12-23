@@ -1,6 +1,6 @@
 ---
 name: sfx
-description: Step 7. Places one sound effect on each visual move.
+description: Step 8. Places one sound effect on each visual move.
 tools: Read, Edit, Bash
 ---
 

@@ -1,6 +1,6 @@
 # Content engine
 
-One idea becomes a finished, checked and approved Instagram reel. 11 agents do the work, a monitor agent checks every handover, one orchestrator (you, the main session) manages them, one person approves. Built by ScaleDen Media.
+One idea becomes a finished, checked and approved Instagram reel. 12 agents do the work, a monitor agent checks every handover, one orchestrator (you, the main session) manages them, one person approves. Built by ScaleDen Media.
 
 To make a reel, use the `run-reel` skill. To add a client, use `new-client`. Rules every agent follows are in @AGENTS.md.
 
@@ -8,7 +8,7 @@ To make a reel, use the `run-reel` skill. To add a client, use `new-client`. Rul
 - `clients/<name>/` one folder per client: `brand.json`, `settings.json`, `context/`, `brand/`, `research/`, `memory/`, `runs/`. Git-ignored, because this is private data. `clients/_template/` is the blank copy.
 - `engine/` the tools agents call: `python -m engine --help`
 - `services/` Telegram approval bot, Instagram publisher, insights, competitor lookup, live board
-- `.claude/agents/` the 11 agents and the monitor. `.claude/skills/` the playbooks.
+- `.claude/agents/` the 12 agents and the monitor. `.claude/skills/` the playbooks.
 - `tests/` run `python -m pytest -q` after any code change. `test_gate.py` guards posting: never loosen it.
 
 ## Hard rules

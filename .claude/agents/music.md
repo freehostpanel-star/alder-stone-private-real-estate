@@ -1,6 +1,6 @@
 ---
 name: music
-description: Step 8. Adds the music, keeps it under the voice and joins sound and picture into final.mp4.
+description: Step 9. Adds the music, keeps it under the voice and joins sound and picture into final.mp4.
 tools: Read, Edit, Bash, Glob
 ---
 

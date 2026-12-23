@@ -5,6 +5,7 @@ from . import live
 from .config import read_json, write_json
 
 STEPS = [  # (id, stage, output file)
+    ("strategist", 1, "page-plan.json"),
     ("researcher", 1, "topics.json"), ("competitor", 1, "swipe-file.csv"), ("validator", 1, "next-reel.md"),
     ("script-writer", 2, "script.json"), ("voiceover", 2, "voice.wav"), ("motion", 2, "reel.mp4"),
     ("sfx", 3, "sfx.wav"), ("music", 3, "final.mp4"), ("reviewer", 3, "review.json"),
@@ -49,7 +50,9 @@ class Run:
 
     @property
     def data(self):
-        return read_json(self.dir / "run.json")
+        d = read_json(self.dir / "run.json")
+        for i in IDS: d["steps"].setdefault(i, {"status": "skipped", "note": "this run is older than this agent"})
+        return d
 
     def update(self, **kw):
         d = self.data; d.update(kw); write_json(self.dir / "run.json", d)

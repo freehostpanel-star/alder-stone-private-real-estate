@@ -1,6 +1,6 @@
 ---
 name: script-writer
-description: Step 4. Writes 5 hooks, keeps the best, then writes the full reel script as script.json.
+description: Step 5. Writes 5 hooks, keeps the best, then writes the full reel script as script.json.
 tools: Read, Write, Edit, Bash, Glob, Skill
 ---
 

@@ -4,7 +4,7 @@ import wave
 from .config import read_json
 from .state import IDS, STEPS, now
 
-NAMES = {"researcher": "Research", "competitor": "Competitor", "validator": "Validator", "script-writer": "Script", "voiceover": "Voiceover", "motion": "Motion", "sfx": "Sound effects",
+NAMES = {"strategist": "Page", "researcher": "Research", "competitor": "Competitor", "validator": "Validator", "script-writer": "Script", "voiceover": "Voiceover", "motion": "Motion", "sfx": "Sound effects",
          "music": "Music", "reviewer": "Reviewer", "approval": "Your approval", "publisher": "Upload", "analyst": "Analytics"}
 
 
@@ -26,6 +26,10 @@ def inspect(run, sid):
     if sid in ("publisher", "analyst"): return True, s.get("note") or "done"
     if sid == "competitor": out = "../../research/swipe-file.csv"
     if not run.path(out).exists(): return False, f"{out.split('/')[-1]} is missing"
+    if sid == "strategist":
+        p = r(out); f, o = p.get("findings") or [], p.get("optimize") or []; bare = sum(not x.get("proof") for x in f)
+        if bare or len(f) < 3: return False, f"{bare} findings have no proof" if bare else "fewer than 3 findings about the page"
+        return len(o) >= 3, f"{len(f)} findings with proof, {len(o)} things to improve"
     if sid == "researcher":
         t = r(out); bare = sum(not x.get("sources") for x in t)
         return (False, f"{bare} of {len(t)} topics have no source") if bare or not t else (True, f"{len(t)} topics, each with a source")

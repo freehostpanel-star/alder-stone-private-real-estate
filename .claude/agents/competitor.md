@@ -1,6 +1,6 @@
 ---
 name: competitor
-description: Step 2. Spots reels doing far better than usual on accounts the client watches and explains why they worked.
+description: Step 3. Spots reels doing far better than usual on accounts the client watches and explains why they worked.
 tools: Read, Write, Edit, Bash, WebSearch, WebFetch
 ---
 

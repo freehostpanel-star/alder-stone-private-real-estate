@@ -3,7 +3,6 @@
 // Docs: developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started
 const crypto = require('crypto'), kv = require('./_store.js'), { hex, vault } = require('./_vault.js'), V = vault('instagram');
 const APP = 'instagram/app.json', acct = c => `instagram/acct-${c}.json`, back = host => `https://${host}/instagram/callback`, G = 'https://graph.facebook.com/v27.0/', PUBLISH = 'instagram_content_publish';
-const PAGE = c => [`page/${c}.json`, ...[0, 1, 2].map(n => `page/${c}-${n}.img`)];   // what we read from the page goes when the connection goes
 const app = () => kv.readJson(APP), proof = (token, secret) => crypto.createHmac('sha256', secret).update(token).digest('hex');
 
 async function ask(path, q, token) {
@@ -43,7 +42,7 @@ async function reader(client) {
   const [r, a] = await Promise.all([get(client), app()]); if (!r || !a) return null; const t = V.open(r.enc), p = proof(t, V.open(a.enc)), of = (path, q = {}) => ask(path, { ...q, appsecret_proof: p }, t);
   return Object.assign((path, q) => of(r.user + path, q), { of, may: r.may || [] });
 }
-const get = client => kv.readJson(acct(client)), drop = client => kv.remove([acct(client), ...PAGE(client)]);
+const get = client => kv.readJson(acct(client)), drop = async client => kv.remove([acct(client), `page/${client}.json`, ...await kv.names(`page/${client}/`)]);   // what we read from the page goes with the connection
 const shown = r => r && { username: r.username, name: r.name, bio: r.bio, followers: r.followers, posts: r.posts, user: r.user, insights: (r.may || []).includes('instagram_manage_insights'), until: r.until, works: !r.until || Date.now() < r.until };
 /* Meta calls this when someone removes our app or asks for their data to be deleted. The message is signed with the app secret. */
 async function removed(signed, host, same) {

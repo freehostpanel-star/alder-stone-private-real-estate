@@ -7,7 +7,7 @@ import numpy as np
 from engine.config import ROOT, Client, all_clients, read_json, write_json
 from engine.state import IDS, STEPS, Run, now
 
-READS = {"researcher": "context/audience.md", "competitor": "research/competitors.md", "validator": "context/priorities.md", "script-writer": "brand/brand-voice.md",
+READS = {"strategist": "context/instagram-page.md", "researcher": "context/audience.md", "competitor": "research/competitors.md", "validator": "context/priorities.md", "script-writer": "brand/brand-voice.md",
          "voiceover": "brand/brand-voice.md", "motion": "brand/editing-style.md", "sfx": "brand/sound-rules.md", "music": "brand/sound-rules.md",
          "reviewer": "brand/review-checklist.md", "approval": "brand/review-checklist.md", "publisher": "context/offers.md", "analyst": "memory/learnings.md"}
 FOLDERS = {"context": "*.md", "brand": "*.md", "research": "*.*", "memory": "*.*"}
@@ -23,6 +23,7 @@ def details(run):
     """One small piece of real output per agent. Missing file = nothing shown."""
     out, st = {}, run.data["steps"]; done = lambda s: st[s]["status"] in ("done", "failed")
     r = lambda name, d=None: read_json(run.path(name), d); sp, tl = r("script.json"), r("timeline.json")
+    if (p := r("page-plan.json")) and done("strategist"): out["strategist"] = {"text": f"{len(p['findings'])} findings, {len(p['optimize'])} fixes"}
     if (t := r("topics.json")) is not None:
         out["researcher"] = {"text": f"{len(t)} topics"}; w = run.client.settings["topic_weights"]
         s = sorted((sum(w[k] * x["scores"].get(k, 0) for k in w) / sum(w.values()) for x in t if x.get("scores")), reverse=True)
@@ -34,11 +35,21 @@ def details(run):
     if v.exists() and done("voiceover"): out["voiceover"] = {"bars": wave_bars(str(v), v.stat().st_mtime), "text": f"{tl['duration']:.0f} s"}
     if run.path("cover.jpg").exists() and done("motion"): out["motion"] = {"image": f"/cover?client={run.client.slug}&run={run.id}"}
     if (c := r("cues.json")) and done("sfx"): out["sfx"] = {"ticks": [round(q["t"] / c["duration"], 3) for q in c["cues"]], "text": f"{len(c['cues'])} effects"}
-    if (l := r("levels.json")) and done("music") and l["voice_over_bed_db"] is not None: out["music"] = {"text": f"voice {l['voice_over_bed_db']} dB over music"}
+    if (l := r("levels.json")) and done("music") and l["voice_over_bed_db"] is not None: out["music"] = {"text": f"voice {l['voice_over_bed_db']} dB louder"}
     if (rv := r("review.json")) and done("reviewer"): out["reviewer"] = {"badge": "Pass" if rv["verdict"] == "pass" else f"{len(rv['issues'])} to fix", "good": rv["verdict"] == "pass"}
     if a := r("approval.json"): out["approval"] = {"badge": {"pending": "Post it?", "approved": "Yes", "rejected": "No", "changes": "Change"}[a["status"]], "good": a["status"] == "approved"}
     if p := r("publish.json"): out["publisher"] = {"badge": {"published": "Live", "shadow": "Test mode"}.get(p["status"], p["status"]), "good": p["status"] == "published", "link": p.get("permalink")}
     return out
+
+
+def page(c):
+    """The connected Instagram page, as last read, with the newest plan of the page agent."""
+    p = read_json(c.dir / "memory" / "page.json")
+    if not p: return None
+    plans = sorted(c.runs.glob("*/page-plan.json"), key=lambda f: f.stat().st_mtime) if c.runs.exists() else []; plan = read_json(plans[-1]) if plans else {}
+    keep = lambda rows: [{k: x.get(k) for k in ("id", "kind", "likes", "comments", "views", "link", "pic", "times")} | {"text": str(x.get("text") or "")[:90]} for x in rows]
+    return {"at": p["at"], "who": p["who"], "facts": p["facts"], "heard": len(p.get("comments") or []), "best": keep(p["best"]), "latest": keep(p.get("latest") or []),
+            "summary": plan.get("summary"), "optimize": [{k: str(o.get(k) or "")[:400] for k in ("do", "why", "paste")} for o in (plan.get("optimize") or [])[:5]]}
 
 
 def state(slug=None):
@@ -47,7 +58,7 @@ def state(slug=None):
     run = Run.latest(c); perf = read_json(c.dir / "memory" / "performance.json"); b = c.brand; posts = (perf or {}).get("posts", [])
     out = {"clients": [x.slug for x in cs], "client": c.slug, "brand": {k: b.get(k) for k in ("name", "handle", "website", "colors")}, "mode": c.settings["publish_mode"], "profile": (perf or {}).get("profile"),
            "logo": next((f"/logo?client={c.slug}" for k in ("logo_mark", "logo_light") if b.get(k) and (c.dir / b[k]).exists()), None),
-           "files": {d: sorted(p.name for p in (c.dir / d).glob(g) if p.is_file()) for d, g in FOLDERS.items()}, "run": None}
+           "files": {d: sorted(p.name for p in (c.dir / d).glob(g) if p.is_file()) for d, g in FOLDERS.items()}, "run": None, "page": page(c)}
     views = {p["run"]: p.get("views") for p in posts}; seen = [p.get("views") for p in posts if p.get("views")]
     dirs = sorted(c.runs.glob("*/run.json"), key=lambda p: read_json(p)["created"], reverse=True) if c.runs.exists() else []
     out["reels"] = [{"title": (read_json(p.parent / "script.json") or {}).get("title", p.parent.name), "cover": f"/cover?client={c.slug}&run={p.parent.name}", "views": views.get(p.parent.name)} for p in dirs if (p.parent / "cover.jpg").exists()][:9]

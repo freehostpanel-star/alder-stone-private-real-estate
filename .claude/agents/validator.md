@@ -1,6 +1,6 @@
 ---
 name: validator
-description: Step 3. Scores every topic and picks exactly one.
+description: Step 4. Scores every topic and picks exactly one.
 tools: Read, Edit, Write, Bash
 ---
 

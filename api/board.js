@@ -1,7 +1,7 @@
 // The online board. One password-protected page; the engine posts the run here and the page reads it every second or two.
 // Needs: BOARD_PASSWORD (to watch), BOARD_KEY (for the engine to send), and a private Blob store connected in Vercel.
 const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
-const DAYS = 30, MAX = 700000, SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
+const KEEP = { 'Cache-Control': 'private, max-age=604800' }, DAYS = 30, MAX = 700000, SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const env = () => ({ pass: process.env.BOARD_PASSWORD || '', key: process.env.BOARD_KEY || '' });
 const hash = s => crypto.createHash('sha256').update(String(s)).digest(), same = (a, b) => crypto.timingSafeEqual(hash(a), hash(b));
 
@@ -62,7 +62,7 @@ module.exports = async (req, res) => {
       if (p === '/join') return send(200, 'text/html', html('join.html'));
       if (p === '/join/state') return json(200, { form: people.FORM, ...await people.view(r) });
       if (p === '/join/page') return send(200, 'text/html', html('page.html'));
-      if (p === '/join/page/shot') { const f = await mind.photo(r.slug, u.searchParams.get('n')); return f ? send(200, f.type, f.bytes) : send(404, 'text/plain', ''); }
+      if (p === '/join/page/shot') { const f = await mind.photo(r.slug, u.searchParams.get('id')); return f ? send(200, f.type, f.bytes, KEEP) : send(404, 'text/plain', ''); }
       if (p.startsWith('/join/page/')) {
         const [code, d] = await pageOf(p.slice(10), r.slug, r.answers, req, u); if (d.ok && p.endsWith('/answer')) try { await tg.tell(`${r.answers.business || r.name}: ${d.ok.yes ? 'client ne kaha, aapne mera page sahi samjha.' : 'client ne page ki samajh mein yeh badlav bataya:'}${d.ok.note ? '\n\n' + d.ok.note : ''}`); } catch (e) { console.error('tell:', e.message); }
         return json(code, d);
@@ -96,7 +96,7 @@ module.exports = async (req, res) => {
     if (p.startsWith('/api/page/')) {                                       // the engine reads what the page shows, and may write the understanding itself
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
       const slug = p.slice(10); if (!SLUG.test(slug)) return json(404, { error: 'no such page' });
-      if (req.method === 'POST') { const b = await body(req), r = b.read ? await mind.read(slug) : await mind.keep(slug, b.mind); return json(r.error ? 409 : 200, r); }
+      if (req.method === 'POST') { const b = await body(req), r = b.read ? await mind.read(slug, true) : await mind.keep(slug, b.mind); return json(r.error ? 409 : 200, r); }
       const d = await mind.get(slug); return d ? json(200, d) : json(404, { error: 'not read yet' });
     }
     if (p === '/api/telegram/hook' && req.method === 'POST') {
@@ -138,7 +138,7 @@ module.exports = async (req, res) => {
     if (p === '/clients/page' || p.startsWith('/clients/page/')) {
       const c = u.searchParams.get('client') || '', r = SLUG.test(c) && await people.get(c); if (!r && !Object.keys(await store.versions()).includes(c)) return send(404, 'text/plain', 'not found');
       if (p === '/clients/page') return send(200, 'text/html', html('page.html'));
-      if (p === '/clients/page/shot') { const f = await mind.photo(c, u.searchParams.get('n')); return f ? send(200, f.type, f.bytes) : send(404, 'text/plain', ''); }
+      if (p === '/clients/page/shot') { const f = await mind.photo(c, u.searchParams.get('id')); return f ? send(200, f.type, f.bytes, KEEP) : send(404, 'text/plain', ''); }
       return json(...await pageOf(p.slice(13), c, r && r.answers, req, u));
     }
     if (p === '/claude') { const f = req.method === 'POST' ? await body(req) : {}; if (f.action === 'off') await mind.dropKey(); const error = f.action === 'key' ? await mind.saveKey(f.key) : null; return send(200, 'text/html', page.claude({ on: await mind.hasKey(), error, saved: f.action === 'key' && !error })); }

@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Step 9. Checks the finished reel like a strict editor. Fails it with exact fixes, or passes it.
+description: Step 10. Checks the finished reel like a strict editor. Fails it with exact fixes, or passes it.
 tools: Read, Bash, Glob, WebFetch
 ---
 

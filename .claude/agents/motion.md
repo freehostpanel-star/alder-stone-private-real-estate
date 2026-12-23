@@ -1,6 +1,6 @@
 ---
 name: motion
-description: Step 6. Turns the script and voice into the video: scenes, movement and captions.
+description: Step 7. Turns the script and voice into the video: scenes, movement and captions.
 tools: Read, Write, Edit, Bash
 ---
 
