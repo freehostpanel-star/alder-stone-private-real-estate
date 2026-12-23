@@ -1,16 +1,10 @@
 // The online board. One password-protected page; the engine posts the run here and the page reads it every second or two.
-// Needs: BOARD_PASSWORD (to watch), BOARD_KEY (for the engine to send), and an Upstash Redis store connected in Vercel.
-const crypto = require('crypto'), fs = require('fs'), path = require('path');
+// Needs: BOARD_PASSWORD (to watch), BOARD_KEY (for the engine to send), and a private Blob store connected in Vercel.
+const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js');
 const DAYS = 30, MAX = 700000, SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
-const env = () => ({ url: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL, token: process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN, pass: process.env.BOARD_PASSWORD || '', key: process.env.BOARD_KEY || '' });
+const env = () => ({ pass: process.env.BOARD_PASSWORD || '', key: process.env.BOARD_KEY || '' });
 const hash = s => crypto.createHash('sha256').update(String(s)).digest(), same = (a, b) => crypto.timingSafeEqual(hash(a), hash(b));
 
-async function redis(...cmds) {
-  const { url, token } = env();
-  const r = await fetch(url + '/pipeline', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: JSON.stringify(cmds) });
-  if (!r.ok) throw new Error('store ' + r.status);
-  return (await r.json()).map(x => { if (x.error) throw new Error('store error'); return x.result; });
-}
 const sign = until => until + '.' + crypto.createHmac('sha256', env().pass + '|' + env().key).update('board|' + until).digest('hex');
 function signedIn(req) {
   const c = /(?:^|;\s*)board=(\d+)\.([0-9a-f]{64})/.exec(req.headers.cookie || '');
@@ -39,7 +33,7 @@ module.exports = async (req, res) => {
   };
   const json = (code, o) => send(code, 'application/json', JSON.stringify(o));
   try {
-    const missing = [E.pass.length < 8 && 'BOARD_PASSWORD (8 or more characters)', E.key.length < 16 && 'BOARD_KEY (16 or more characters)', !(E.url && E.token) && 'an Upstash Redis store, under Storage'].filter(Boolean);
+    const missing = [E.pass.length < 8 && 'BOARD_PASSWORD (8 or more characters)', E.key.length < 16 && 'BOARD_KEY (16 or more characters)', !store.ready() && 'a private Blob store, under Storage'].filter(Boolean);
     if (missing.length) return send(503, 'text/html', plain('Almost ready', `<h1>Almost ready</h1><p>Add these to the project in Vercel, then redeploy:</p><ul>${missing.map(m => `<li>${m}</li>`).join('')}</ul>`));
 
     if (p === '/api/push' && req.method === 'POST') {
@@ -47,24 +41,24 @@ module.exports = async (req, res) => {
       const d = await body(req), s = JSON.stringify(d);
       if (!d || !SLUG.test(d.client || '') || !d.brand) return json(400, { error: 'not a board state' });
       if (s.length > MAX) return json(413, { error: 'too big' });
-      await redis(['HSET', 'board:states', d.client, s], ['HSET', 'board:versions', d.client, Date.now() + '-' + crypto.randomBytes(3).toString('hex')]);
+      const step = d.run && (d.run.current || d.run.next);
+      await store.save(d.client, s, Date.now() + '-' + crypto.randomBytes(3).toString('hex'), !step || ['approval', 'publisher', 'analyst'].includes(step));
       return json(200, { ok: true });
     }
     if (p === '/login' && req.method === 'POST') {
-      const who = 'board:tries:' + hash(req.headers['x-real-ip'] || (req.headers['x-forwarded-for'] || '').split(',')[0]).toString('hex').slice(0, 16);
-      const [, , tries] = await redis(['SET', who, 0, 'EX', 900, 'NX'], ['EXPIRE', who, 900, 'NX'], ['INCR', who]);
-      if (tries > 10) return send(429, 'text/html', login('Too many tries. Wait 15 minutes.'));
+      const who = hash(req.headers['x-real-ip'] || (req.headers['x-forwarded-for'] || '').split(',')[0]).toString('hex').slice(0, 16);
+      if (await store.tries(who) > 10) return send(429, 'text/html', login('Too many tries. Wait 15 minutes.'));
       if (!same((await body(req)).password || '', E.pass)) return send(401, 'text/html', login('That password is not right. Try again.'));
-      const until = Date.now() + DAYS * 864e5; await redis(['DEL', who]);
+      const until = Date.now() + DAYS * 864e5; await store.forget(who);
       return send(303, 'text/plain', '', { Location: '/', 'Set-Cookie': `board=${sign(until)}; Path=/; Max-Age=${DAYS * 86400}; HttpOnly; Secure; SameSite=Lax` });
     }
     if (!signedIn(req)) return p === '/api/state' ? json(401, { error: 'signed out' }) : send(p === '/' ? 200 : 404, 'text/html', login());
     if (p === '/api/state') {
-      const [flat] = await redis(['HGETALL', 'board:versions']), v = {}; for (let i = 0; i < (flat || []).length; i += 2) v[flat[i]] = flat[i + 1];
+      const v = await store.versions();
       const names = Object.keys(v).sort(), want = u.searchParams.get('client'), c = names.includes(want) ? want : names[0];
       if (!c) return json(200, { clients: [] });
       const tag = v[c] + '-' + names.length; if (u.searchParams.get('v') === tag) return send(204, 'text/plain', '');
-      const [s] = await redis(['HGET', 'board:states', c]);
+      const s = await store.load(c); if (!s) return json(200, { clients: [] });
       return json(200, { ...JSON.parse(s), clients: names, v: tag });
     }
     if (p === '/') return send(200, 'text/html', fs.readFileSync(path.join(process.cwd(), 'dashboard', 'index.html')));

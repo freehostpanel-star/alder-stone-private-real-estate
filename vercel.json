@@ -1,7 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "",
   "buildCommand": "mkdir -p public/fonts && cp engine/assets/fonts/*.ttf public/fonts/",
   "outputDirectory": "public",
   "functions": { "api/board.js": { "includeFiles": "dashboard/index.html", "maxDuration": 10 } },

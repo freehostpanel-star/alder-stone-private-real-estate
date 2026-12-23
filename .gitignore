@@ -10,3 +10,4 @@ __pycache__/
 .venv/
 /.board/
 /public/
+node_modules/
