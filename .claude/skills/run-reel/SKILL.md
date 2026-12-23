@@ -1,6 +1,6 @@
 ---
 name: run-reel
-description: Make one reel from idea to approval for a client, managing the 11 agents. Use when asked to make a reel, run the pipeline, resume a run, or handle change requests.
+description: Make one reel from idea to approval for a client, managing the 11 agents and the monitor. Use when asked to make a reel, run the pipeline, resume a run, or handle change requests.
 ---
 
 You are the orchestrator. You manage; the agents do the work. Work on one client at a time.
@@ -28,7 +28,10 @@ Start each agent below with the Agent tool, in this order, one after another. Te
 
 The live board: every `step` and script command updates it by itself. For agents that think instead of running scripts (competitor, script-writer, analyst), tell them to report what they are doing 3-6 times, in plain words a viewer understands: `python -m engine say --client NAME --run ID AGENT "Reading 12 comments about late replies"`. The researcher has no shell, on purpose, because it reads strangers' text: post its progress yourself. Only say what is really happening. If `board_url` is set in `settings.json`, the same updates also go to the online board.
 
-validator, voiceover, motion, sfx, music and reviewer mark their own step. For researcher, competitor and script-writer, you mark it: `python -m engine step --client NAME --run ID AGENT working` before, `done --note "short result"` after. Use `skipped --note "why"` only for competitor. The live board shows these marks, so they must be true.
+Mark every step yourself: `python -m engine step --client NAME --run ID AGENT working --note "what it starts with"` right BEFORE you start the agent, and `done --note "short result"` right AFTER it reports. This is what keeps the agent lit on the live board the whole time it works, also while it thinks: its scripts only add progress. The one exception is the reviewer's end, which `review` marks itself. Use `skipped --note "why"` only for competitor. If the owner stops the run: `paused --note "stopped by you"`. The board shows these marks, so they must be true.
+
+## Monitor
+After every `done` the monitor opens the real output file and prints `monitor: ok` or `monitor: PROBLEM` (exit code 1). On a problem do not start the next agent: send it back to the agent that owns the file. If the cause is not clear, or an agent has been quiet for over 5 minutes, start the `monitor` agent and follow its finding. `python -m engine monitor --client NAME --run ID` checks every finished step again: run it before `send`.
 
 If the owner gave the topic, write it to `topics.json` with a source, skip steps 1-2 and still run the validator.
 

@@ -55,7 +55,7 @@ def state(slug=None):
     if run:
         d = run.data; out["synced"] = dt.datetime.fromtimestamp((run.dir / "run.json").stat().st_mtime, dt.timezone.utc).isoformat()
         cur = next((s for s in IDS if d["steps"][s]["status"] == "working"), None)
-        out["run"] = {"id": run.id, "round": d["fix_round"], "steps": d["steps"], "current": cur, "next": run.next_step(), "events": run.events(250), "details": details(run),
+        out["run"] = {"id": run.id, "round": d["fix_round"], "steps": d["steps"], "current": cur, "next": run.next_step(), "events": run.events(250), "details": details(run), "monitor": d.get("monitor"),
                       "files": sorted(p.name for p in run.dir.iterdir() if p.name in {s[2] for s in STEPS} | {"timeline.json", "cues.json", "script.json"})}
         if seen: out["run"]["details"]["analyst"] = {"text": f"middle reel {statistics.median(seen):,.0f} views"}
     look = READS[(run and (out["run"]["current"] or out["run"]["next"])) or "analyst"]; f = c.dir / look

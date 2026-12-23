@@ -1,6 +1,6 @@
 """python -m engine <command> --client NAME [--run ID]     (no --run = the newest run)"""
 import argparse, json, shutil, sys
-from . import approval, mix, render, review, sfx, topics, voice
+from . import approval, mix, monitor, render, review, sfx, topics, voice
 from .config import Client, SLUG, all_clients, clients_dir, read_json
 from .state import IDS, Run
 
@@ -17,8 +17,9 @@ def main(argv=None):
     cmd("new-client", "copy the blank client folder", False)
     p = cmd("new-run", "start a run", False); p.add_argument("--name", default="reel"); p.add_argument("--date")
     cmd("status", "where the run is and what comes next")
-    p = cmd("step", "mark a step"); p.add_argument("id", choices=IDS); p.add_argument("status", choices=["working", "done", "failed", "skipped"]); p.add_argument("--note", default="")
+    p = cmd("step", "mark a step"); p.add_argument("id", choices=IDS); p.add_argument("status", choices=["working", "done", "failed", "skipped", "paused"]); p.add_argument("--note", default="")
     p = cmd("say", "tell the board what an agent is doing right now"); p.add_argument("id", choices=IDS); p.add_argument("text")
+    cmd("monitor", "check every finished step again")
     cmd("pick-topic", "rank topics.json, write next-reel.md"); cmd("check-script", "check script.json before recording")
     cmd("voice", "record the voiceover"); cmd("stills", "one still per scene + layout check"); cmd("video", "render the reel")
     p = cmd("sfx", "place sound effects"); p.add_argument("--replan", action="store_true")
@@ -47,15 +48,22 @@ def main(argv=None):
     if not run: sys.exit("no run yet. Use new-run.")
 
     def auto(step, fn, note):   # scripts mark their own step, so the board is always true
-        run.step(step, "working")
+        s = run.data["steps"][step]; held = s["status"] == "working" and s.get("held")   # an agent has this step: it is done when the agent is
+        if not held: run.step(step, "working")
         try: r = fn()
-        except Exception as e: run.step(step, "failed", str(e)); raise
-        run.step(step, "done", note(r)); return r
+        except Exception as e:
+            run.progress(step, f"Problem: {e}") if held else run.step(step, "failed", str(e)); raise
+        run.progress(step, note(r)) if held else run.step(step, "done", note(r)); return r
 
     if a.cmd == "status":
         d = run.data; print(run.id, "| fix round", d["fix_round"], "| next:", run.next_step())
         for i in IDS: print(f"  {i:14}{d['steps'][i]['status']:9}{d['steps'][i].get('note', '')}")
-    elif a.cmd == "step": run.step(a.id, a.status, a.note)
+    elif a.cmd == "step":
+        seen = run.step(a.id, a.status, a.note, hold=True)
+        if seen: print("monitor:", "ok," if seen[0] else "PROBLEM,", seen[1])
+        return 0 if not seen or seen[0] or a.status != "done" else 1
+    elif a.cmd == "monitor":
+        rows = monitor.report(run); print("\n".join(f"{'ok     ' if ok else 'PROBLEM'} {i}: {t}" for i, ok, t in rows) or "nothing finished yet"); return 0 if all(x[1] for x in rows) else 1
     elif a.cmd == "say": run.progress(a.id, a.text)
     elif a.cmd == "pick-topic":
         b, rows = auto("validator", lambda: topics.pick(run), lambda r: f"picked: {r[0]['topic']}")
@@ -75,7 +83,7 @@ def main(argv=None):
     elif a.cmd == "mix":
         m = auto("music", lambda: mix.make_mix(run), lambda r: "music under the voice"); print("final.mp4 ready. Voice above music and effects:", "no voice" if m is None else f"{m:.1f} dB")
     elif a.cmd == "review":
-        run.step("reviewer", "working"); run.progress("reviewer", "Measuring size, loudness, length and readability"); rv = review.review(run, a.verdict, a.issue); print(json.dumps(rv, ensure_ascii=False, indent=1)); return 0 if rv["verdict"] == "pass" else 1
+        run.data["steps"]["reviewer"]["status"] == "working" or run.step("reviewer", "working"); run.progress("reviewer", "Measuring size, loudness, length and readability"); rv = review.review(run, a.verdict, a.issue); print(json.dumps(rv, ensure_ascii=False, indent=1)); return 0 if rv["verdict"] == "pass" else 1
     elif a.cmd == "fix-round":
         n = run.data["fix_round"] + 1
         if n > c.settings["max_fix_rounds"]: sys.exit("no fix rounds left. Use send: the open issues go to the owner with the video.")

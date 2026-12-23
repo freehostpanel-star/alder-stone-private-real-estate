@@ -1,6 +1,6 @@
 # Content engine
 
-11 AI agents take one idea to a finished Instagram reel. You watch it once in Telegram and say yes. Works for any number of clients. Built by ScaleDen Media.
+11 AI agents take one idea to a finished Instagram reel, and a 12th, the monitor, checks every handover. You watch it once in Telegram and say yes. Works for any number of clients. Built by ScaleDen Media.
 
 | Stage | Agents |
 |---|---|

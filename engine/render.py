@@ -39,8 +39,17 @@ def _part(args):
     return out
 
 
+def add_images(run, tl):
+    """Chat photos come only from this client's own brand/images folder."""
+    for m in (m for sc in tl["scenes"] for m in sc.get("messages", []) if m.get("image")):
+        p = run.client.dir / "brand" / "images" / pathlib.PurePath(m["image"]).name
+        if not p.is_file(): raise FileNotFoundError(f"chat photo not found: {p}")
+        m["image"] = p.resolve().as_uri()
+    return tl
+
+
 def _init(run):
-    tl = read_json(run.path("timeline.json"))
+    tl = add_images(run, read_json(run.path("timeline.json")))
     env = envelope(load(run.path("voice.wav")), tl["duration"])
     js = lambda v: json.dumps(v, ensure_ascii=False)
     return tl, f"window.BRAND={js(run.client.brand_for_render())};window.TIMELINE={js(tl)};window.ENVELOPE={js(env)};"

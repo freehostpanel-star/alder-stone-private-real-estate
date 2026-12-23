@@ -12,8 +12,9 @@ def duck_curve(tl, n):
     g = np.zeros(n)
     if tl["voice"] == "none":
         return g
-    for l in tl["lines"]:
-        g[max(0, int((l["start"] - .12) * SR)):int((l["end"] + .1) * SR)] = 1
+    for l, nxt in zip(tl["lines"], [*tl["lines"][1:], None]):
+        end = nxt["start"] if nxt and nxt["start"] - l["end"] < .8 else l["end"] + .1   # short gaps hold a breath or a laugh: music stays low
+        g[max(0, int((l["start"] - .12) * SR)):int(end * SR)] = 1
     k = int(.18 * SR); c = np.cumsum(np.concatenate([np.zeros(k), g, np.zeros(k)]))
     return np.clip(((c[k:] - c[:-k]) / k)[k // 2:k // 2 + n], 0, 1)
 

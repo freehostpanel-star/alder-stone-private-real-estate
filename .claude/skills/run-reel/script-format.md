@@ -13,7 +13,7 @@ Every scene has `kind`, optional `kicker` (small label), and `lines`: `[{"tts":"
 | kind | Fields |
 |---|---|
 | title | headline, sub, size (default 88) |
-| chat | name, status, messages: [{"from":"them" or "bot","text","time"}] (2-4 messages) |
+| chat | name, status, messages: [{"from":"them" or "bot","text","time"}] (2-4 messages). To show a photo in the chat add `"image":"file.svg"` (or jpg, png) from the client's `brand/images/`; say "photo" only if one is shown |
 | list | title, items (2-4, up to 34 characters each) |
 | stat | value, label |
 | versus | title, left {label,value,sub}, right {label,value,sub} (value: one short word or number) |

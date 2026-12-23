@@ -86,3 +86,19 @@ def test_visuals_land_on_their_spoken_word():
     assert visual_times({"kind": "versus"}, lines, 1, 5) == [1.35, 1.85]          # no `say`: spread out as before
     assert visual_times({"kind": "title"}, lines, 1, 5) == []
     with pytest.raises(ValueError): visual_times({"kind": "versus", "say": ["kaam", "jawab"]}, lines, 1, 5)
+
+
+def test_chat_photo_comes_from_the_clients_own_folder(make):
+    import pytest
+    from engine.render import add_images
+    run = Run.create(make(), "x"); d = run.client.dir / "brand" / "images"; d.mkdir(parents=True); (d / "a.svg").write_text("<svg/>")
+    tl = lambda n: {"scenes": [{"messages": [{"image": n}, {"text": "hi"}]}]}
+    assert add_images(run, tl("../../other/a.svg"))["scenes"][0]["messages"][0]["image"] == (d / "a.svg").resolve().as_uri()
+    with pytest.raises(FileNotFoundError): add_images(run, tl("missing.png"))
+
+
+def test_music_stays_low_in_a_short_gap_only():
+    from engine.mix import duck_curve
+    from engine.media import SR
+    g = duck_curve({"voice": "x", "lines": [{"start": .5, "end": 2}, {"start": 2.6, "end": 4}, {"start": 6, "end": 7}]}, 8 * SR)
+    assert g[int(2.3 * SR)] > .99 and g[5 * SR] < .01

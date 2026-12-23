@@ -54,20 +54,28 @@ class Run:
     def update(self, **kw):
         d = self.data; d.update(kw); write_json(self.dir / "run.json", d)
 
-    def step(self, sid, status, note=""):
-        """next | working | done | failed | skipped. Starting a step resets every later one."""
+    def step(self, sid, status, note="", hold=False):
+        """next | paused | working | done | failed | skipped. Starting a step resets every later one.
+        hold: an agent has the step until someone marks it done, so its own scripts do not end it early.
+        `spent` adds up the seconds an agent really worked, over every fix round."""
         if sid not in IDS:
             raise ValueError(f"unknown step {sid!r}. Steps: {', '.join(IDS)}")
-        if status not in ("next", "working", "done", "failed", "skipped"):
+        if status not in ("next", "paused", "working", "done", "failed", "skipped"):
             raise ValueError(f"unknown status {status!r}")
         d = self.data; s = d["steps"][sid]
-        s.pop("doing", None); s.pop("pct", None); s.update(status=status, note=note)
+        if s["status"] == "working" and s.get("started"):
+            s["spent"] = round(s.get("spent", 0) + (dt.datetime.fromisoformat(now()) - dt.datetime.fromisoformat(s["started"])).total_seconds(), 1)
+        for k in ("doing", "pct", "held"): s.pop(k, None)
+        s.update(status=status, note=note, **({"held": True} if hold and status == "working" else {}))
         s["started" if status == "working" else "ended"] = now()
         if status == "working":
             for later in IDS[IDS.index(sid) + 1:]:
-                d["steps"][later] = {"status": "next"}
+                old = d["steps"][later]; d["steps"][later] = {"status": "next", **({"spent": old["spent"]} if old.get("spent") else {})}
         write_json(self.dir / "run.json", d)
         self.log(sid, note or status, status)
+        if status in ("done", "failed", "skipped"):
+            from . import monitor
+            return monitor.check(self, sid)
 
     def progress(self, sid, text, pct=None, log=True):
         """What the agent is doing right now. pct is 0-100 when it is really measured. Ignored unless the step is working."""
