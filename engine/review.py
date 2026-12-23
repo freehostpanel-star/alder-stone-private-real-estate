@@ -74,6 +74,9 @@ def machine_checks(run):
     for l in tl["lines"]:
         cps = len(l["cap"]) / max(.1, l["end"] - l["start"])
         if cps > 28: add("script-writer", f"caption \"{l['cap'][:40]}\" goes by too fast to read")
+    for i, sc in enumerate(tl["scenes"], 1):
+        for j, t in enumerate(sc.get("at", []), 1):
+            if sc["end"] - t < .6: add("script-writer", f"scene {i}, part {j} appears {sc['end'] - t:.1f}s before the scene ends. Pick an earlier `say` word")
     if tl["lines"][0]["end"] > 4.5: add("script-writer", "the first spoken line is longer than 4 seconds, so the hook is slow")
     return bad, {"seconds": round(secs, 1), "lufs": lufs, "peak_db": peak, "voice_over_bed_db": m, "voice": tl["voice"]}
 
