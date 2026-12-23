@@ -1,0 +1,6 @@
+numpy>=1.26
+playwright==1.63.0
+edge-tts>=7.0
+requests>=2.31
+pytest>=8.0
+tzdata>=2024.1

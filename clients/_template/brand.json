@@ -1,0 +1,9 @@
+{
+ "name": "Brand name",
+ "handle": "@handle",
+ "website": "example.com",
+ "logo_light": "brand/logo_light.png",
+ "logo_mark": "brand/logo_mark.png",
+ "show_credit": true,
+ "colors": {"background": "#0B0B10", "primary": "#CC90FF", "secondary": "#5C9CFF", "accent": "#E76EDF", "glow1": "#7B3DF0", "glow2": "#2F6BFF", "glow3": "#C43FC0"}
+}

@@ -1,0 +1,87 @@
+"""Live board. Shows only what is really in the run files.   python -m services.board   then open http://127.0.0.1:8765"""
+import argparse, csv, functools, json, mimetypes, statistics, wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+import numpy as np
+from engine.config import ROOT, Client, all_clients, read_json
+from engine.state import IDS, STEPS, Run
+
+READS = {"researcher": "context/audience.md", "competitor": "research/competitors.md", "validator": "context/priorities.md", "script-writer": "brand/brand-voice.md",
+         "voiceover": "brand/brand-voice.md", "motion": "brand/editing-style.md", "sfx": "brand/sound-rules.md", "music": "brand/sound-rules.md",
+         "reviewer": "brand/review-checklist.md", "approval": "brand/review-checklist.md", "publisher": "context/offers.md", "analyst": "memory/learnings.md"}
+FOLDERS = {"context": "*.md", "brand": "*.md", "research": "*.*", "memory": "*.*"}
+
+
+@functools.lru_cache(16)
+def wave_bars(path, mtime, n=44):
+    with wave.open(path) as w: x = np.abs(np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float))
+    k = max(1, len(x) // n); b = x[:k * n].reshape(-1, k).mean(1); return [round(float(v), 2) for v in b / (b.max() or 1)]
+
+
+def details(run):
+    """One small piece of real output per agent. Missing file = nothing shown."""
+    out, st = {}, run.data["steps"]; done = lambda s: st[s]["status"] in ("done", "failed")
+    r = lambda name, d=None: read_json(run.path(name), d); sp, tl = r("script.json"), r("timeline.json")
+    if (t := r("topics.json")) is not None:
+        out["researcher"] = {"text": f"{len(t)} topics"}; w = run.client.settings["topic_weights"]
+        s = sorted((sum(w[k] * x["scores"].get(k, 0) for k in w) / sum(w.values()) for x in t if x.get("scores")), reverse=True)
+        if s and done("validator"): out["validator"] = {"meters": [round(v, 1) for v in s[:4]]}
+    f = run.client.dir / "research" / "swipe-file.csv"
+    if f.exists() and (rows := list(csv.DictReader(f.open(encoding="utf-8")))): out["competitor"] = {"bars": [float(x["outlier"] or 0) for x in rows[:16]], "text": f"best {rows[0]['outlier']}x"}
+    if sp and done("script-writer"): out["script-writer"] = {"quote": sp["hooks"][0]}
+    v = run.path("voice.wav")
+    if v.exists() and done("voiceover"): out["voiceover"] = {"bars": wave_bars(str(v), v.stat().st_mtime), "text": f"{tl['duration']:.0f} s"}
+    if run.path("cover.jpg").exists() and done("motion"): out["motion"] = {"image": f"/cover?client={run.client.slug}&run={run.id}"}
+    if (c := r("cues.json")) and done("sfx"): out["sfx"] = {"ticks": [round(q["t"] / c["duration"], 3) for q in c["cues"]], "text": f"{len(c['cues'])} effects"}
+    if (l := r("levels.json")) and done("music") and l["voice_over_bed_db"] is not None: out["music"] = {"text": f"voice {l['voice_over_bed_db']} dB over music"}
+    if (rv := r("review.json")) and done("reviewer"): out["reviewer"] = {"badge": "Pass" if rv["verdict"] == "pass" else f"{len(rv['issues'])} to fix", "good": rv["verdict"] == "pass"}
+    if a := r("approval.json"): out["approval"] = {"badge": {"pending": "Post it?", "approved": "Yes", "rejected": "No", "changes": "Change"}[a["status"]], "good": a["status"] == "approved"}
+    if p := r("publish.json"): out["publisher"] = {"badge": {"published": "Live", "shadow": "Test mode"}.get(p["status"], p["status"]), "good": p["status"] == "published", "link": p.get("permalink")}
+    return out
+
+
+def state(slug=None):
+    cs = all_clients(); c = next((x for x in cs if x.slug == slug), cs[0] if cs else None)
+    if not c: return {"clients": []}
+    run = Run.latest(c); perf = read_json(c.dir / "memory" / "performance.json"); b = c.brand; posts = (perf or {}).get("posts", [])
+    out = {"clients": [x.slug for x in cs], "client": c.slug, "brand": {k: b.get(k) for k in ("name", "handle", "website", "colors")}, "mode": c.settings["publish_mode"], "profile": (perf or {}).get("profile"),
+           "logo": next((f"/logo?client={c.slug}" for k in ("logo_mark", "logo_light") if b.get(k) and (c.dir / b[k]).exists()), None),
+           "files": {d: sorted(p.name for p in (c.dir / d).glob(g) if p.is_file()) for d, g in FOLDERS.items()}, "run": None}
+    views = {p["run"]: p.get("views") for p in posts}; seen = [p.get("views") for p in posts if p.get("views")]
+    dirs = sorted(c.runs.glob("*/run.json"), key=lambda p: read_json(p)["created"], reverse=True) if c.runs.exists() else []
+    out["reels"] = [{"title": (read_json(p.parent / "script.json") or {}).get("title", p.parent.name), "cover": f"/cover?client={c.slug}&run={p.parent.name}", "views": views.get(p.parent.name)} for p in dirs if (p.parent / "cover.jpg").exists()][:9]
+    out["totals"] = {k: sum(p.get(k) or 0 for p in posts) for k in ("views", "saved", "shares", "comments")} if posts else None
+    if run:
+        d = run.data; cur = next((s for s in IDS if d["steps"][s]["status"] == "working"), None)
+        out["run"] = {"id": run.id, "round": d["fix_round"], "steps": d["steps"], "current": cur, "next": run.next_step(), "events": run.events(40), "details": details(run),
+                      "files": sorted(p.name for p in run.dir.iterdir() if p.name in {s[2] for s in STEPS} | {"timeline.json", "cues.json", "script.json"})}
+        if seen: out["run"]["details"]["analyst"] = {"text": f"middle reel {statistics.median(seen):,.0f} views"}
+    look = READS[(run and (out["run"]["current"] or out["run"]["next"])) or "analyst"]; f = c.dir / look
+    out["reading"] = {"file": look, "text": "\n".join(f.read_text(encoding="utf-8").splitlines()[:9]) if f.exists() else ""}
+    return out
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def send(self, body, kind, code=200):
+        self.send_response(code); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body)
+
+    def do_GET(self):
+        if self.headers.get("Host", "").split(":")[0] not in ("127.0.0.1", "localhost"): return self.send(b"local only", "text/plain", 403)
+        u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}; f = None
+        try:
+            if u.path == "/": return self.send((ROOT / "dashboard" / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if u.path == "/api/state": return self.send(json.dumps(state(q.get("client")), ensure_ascii=False).encode(), "application/json")
+            if u.path == "/cover": f = Run(Client(q["client"]), q["run"]).path("cover.jpg")
+            if u.path == "/logo": c = Client(q["client"]); f = c.dir / (c.brand.get("logo_mark") if (c.dir / (c.brand.get("logo_mark") or "-")).is_file() else c.brand["logo_light"])
+            if u.path.startswith("/fonts/"): f = next((p for p in (ROOT / "engine" / "assets" / "fonts").iterdir() if p.name == u.path[7:]), None)
+            if f and f.is_file(): return self.send(f.read_bytes(), mimetypes.guess_type(f.name)[0] or "font/ttf")
+        except (KeyError, ValueError, FileNotFoundError): pass
+        except BrokenPipeError: return
+        self.send(b"not found", "text/plain", 404)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("--port", type=int, default=8765); a = ap.parse_args()
+    print(f"board: http://127.0.0.1:{a.port}"); ThreadingHTTPServer(("127.0.0.1", a.port), Handler).serve_forever()

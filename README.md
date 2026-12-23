@@ -1,0 +1,35 @@
+# Content engine
+
+11 AI agents take one idea to a finished Instagram reel. You watch it once in Telegram and say yes. Works for any number of clients. Built by ScaleDen Media.
+
+| Stage | Agents |
+|---|---|
+| 1 Find the idea | research, competitor, validator |
+| 2 Make the reel | script, voiceover, motion |
+| 3 Add sound, check | sound effects, music, reviewer |
+| 4 Approve and post | **you**, upload, analytics |
+
+## Set up (once)
+1. Install Python 3.11+, ffmpeg and Claude Code.
+2. `pip install -r requirements.txt` then `python -m playwright install chromium`
+3. In Claude Code, in this folder: `/new-client` and answer the questions.
+4. In `clients/NAME/`, copy `.env.example` to `.env` and fill it in yourself.
+
+## Every day
+- Make a reel: `/run-reel` in Claude Code
+- Approvals and posting (keep running): `python -m services.telegram_bot`
+- Live board: `python -m services.board`, then open http://127.0.0.1:8765
+
+## Going live
+Every client starts in **test mode**: approving posts nothing. When a test reel looks right, set `"publish_mode": "live"` in `clients/NAME/settings.json`. Approved reels are then posted at `post_time`.
+
+## What protects you
+- Nothing is posted unless a person on the approver list approved that exact video and caption. Any later edit cancels the approval.
+- A crash while posting never causes a second post.
+- Each client has its own keys, data and approval chat. Client folders are never committed.
+
+## Good to know
+- The voice is ElevenLabs when its key is set, otherwise Microsoft's free voice.
+- Competitor lookup on Instagram needs a Facebook-login token and only sees public professional accounts.
+- Tests: `python -m pytest -q`
+- Fonts: SIL Open Font License. Template and music generator from Reel Engine by ScaleDen Media.

@@ -1,0 +1,8 @@
+{
+ "timezone": "Asia/Kolkata",
+ "post_time": "18:00",
+ "publish_mode": "shadow",
+ "max_seconds": 30,
+ "max_fix_rounds": 2,
+ "voice": {"provider": "auto", "voice": "hi-IN-SwaraNeural", "rate": "+15%", "model": "eleven_v3"}
+}

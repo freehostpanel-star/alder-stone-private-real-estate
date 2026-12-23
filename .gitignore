@@ -1,0 +1,10 @@
+# Client data is private and never committed. Only the blank template is.
+/clients/*
+!/clients/_template/
+.env
+*.env
+!.env.example
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/

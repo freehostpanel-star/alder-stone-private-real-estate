@@ -1,0 +1,81 @@
+"""Motion: draws the reel frame by frame in Chromium, several parts at once, and checks nothing is cut off."""
+import concurrent.futures as cf, json, multiprocessing as mp, os, pathlib, subprocess
+from .config import ROOT, read_json, write_json
+from .media import FPS, H, W, envelope, ff, load
+
+LAYOUT_JS = """(i)=>{const out=[];const scene=document.querySelectorAll('.scene')[i];const cap=document.getElementById('cap');
+ const zone={l:60,r:985,t:215,b:1340};const seen=new Set();
+ const w=document.createTreeWalker(scene,NodeFilter.SHOW_TEXT);let n;
+ while(n=w.nextNode()){if(!n.textContent.trim())continue;const p=n.parentElement;if(getComputedStyle(p).display==='none')continue;
+  const r=document.createRange();r.selectNodeContents(n);const b=r.getBoundingClientRect();if(!b.width)continue;
+  if(b.left<zone.l||b.right>zone.r||b.top<zone.t||b.bottom>zone.b){const s=n.textContent.trim().slice(0,40);if(!seen.has(s)){seen.add(s);
+   out.push(`"${s}" is outside the safe area (${Math.round(b.left)},${Math.round(b.top)} to ${Math.round(b.right)},${Math.round(b.bottom)})`)}}
+  let q=p;while(q&&q!==scene){const c=q.getBoundingClientRect();if(b.right>c.right+3&&getComputedStyle(q).overflow==='hidden'){out.push(`"${n.textContent.trim().slice(0,40)}" is cut off by its box`);break}q=q.parentElement}}
+ return out}"""
+
+
+def _page(p, init, template):
+    exe = os.environ.get("REEL_CHROMIUM")
+    br = p.chromium.launch(**({"executable_path": exe} if exe else {}))
+    pg = br.new_page(viewport={"width": W, "height": H}); pg.add_init_script(init)
+    pg.goto((ROOT / "engine" / "templates" / template / "template.html").as_uri())
+    pg.evaluate("window.READY"); pg.wait_for_timeout(300)
+    return br, pg
+
+
+def _part(args):
+    init, template, first, last, out = args
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        br, pg = _page(p, init, template)
+        proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg", "-i", "-",
+                                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "6M", "-bufsize", "12M", "-profile:v", "high",
+                                 "-pix_fmt", "yuv420p", "-g", "60", "-threads", "1", str(out)], stdin=subprocess.PIPE)
+        for f in range(first, last):
+            pg.evaluate(f"window.setTime({f / FPS})"); proc.stdin.write(pg.screenshot(type="jpeg", quality=92))
+        proc.stdin.close(); code = proc.wait(); br.close()
+    if code: raise RuntimeError("ffmpeg failed while rendering")
+    return out
+
+
+def _init(run):
+    tl = read_json(run.path("timeline.json"))
+    env = envelope(load(run.path("voice.wav")), tl["duration"])
+    js = lambda v: json.dumps(v, ensure_ascii=False)
+    return tl, f"window.BRAND={js(run.client.brand_for_render())};window.TIMELINE={js(tl)};window.ENVELOPE={js(env)};"
+
+
+def make_stills(run):
+    """One still per scene plus a layout report. Always look at these before the full render."""
+    from playwright.sync_api import sync_playwright
+    tl, init = _init(run); tpl = run.client.settings.get("template", "reel"); d = run.path("stills"); d.mkdir(exist_ok=True)
+    for old in d.glob("*.jpg"): old.unlink()
+    problems, files = [], []
+    with sync_playwright() as p:
+        br, pg = _page(p, init, tpl)
+        for i, sc in enumerate(tl["scenes"]):
+            pg.evaluate(f"window.setTime({max(sc['start'], sc['end'] - .25)})")
+            problems += [f"scene {i+1}: {x}" for x in pg.evaluate(LAYOUT_JS, i)]
+            f = d / f"scene{i+1}.jpg"; pg.screenshot(path=str(f), type="jpeg", quality=85); files.append(f)
+        for l in tl["lines"]:
+            pg.evaluate(f"window.setTime({(l['start'] + l['end']) / 2})")
+            b = pg.evaluate("(()=>{const r=document.getElementById('capIn').getBoundingClientRect();return [r.left,r.right,r.bottom]})()")
+            if b[0] < 60 or b[1] > 985 or b[2] > 1580:
+                problems.append(f"caption \"{l['cap'][:40]}\" is too long for its space")
+        br.close()
+    write_json(run.path("layout.json"), {"problems": problems})
+    return files, problems
+
+
+def make_video(run):
+    files, problems = make_stills(run)
+    tl, init = _init(run); tpl = run.client.settings.get("template", "reel"); total = int(round(tl["duration"] * FPS))
+    n = max(1, min(4, (os.cpu_count() or 2))); cuts = [round(total * i / n) for i in range(n + 1)]
+    parts = [run.path(f"part{i}.mp4") for i in range(n)]
+    with cf.ProcessPoolExecutor(n, mp_context=mp.get_context("spawn")) as ex:
+        list(ex.map(_part, [(init, tpl, cuts[i], cuts[i + 1], parts[i]) for i in range(n)]))
+    lst = run.path("parts.txt"); lst.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
+    ff("-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", "-movflags", "+faststart", run.path("reel.mp4"))
+    for p in [*parts, lst]: p.unlink()
+    ff("-ss", max(.5, tl["scenes"][0]["end"] - .3), "-i", run.path("reel.mp4"), "-frames:v", "1", "-vf", "scale=540:-1", run.path("cover.jpg"))
+    return problems
