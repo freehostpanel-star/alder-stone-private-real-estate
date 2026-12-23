@@ -1,10 +1,11 @@
-"""Live board. Shows only what is really in the run files.   python -m services.board   then open http://127.0.0.1:8765"""
-import argparse, csv, functools, json, mimetypes, statistics, wave
+"""Live board. Shows only what is really in the run files.   python -m services.board   then open http://127.0.0.1:8765
+   python -m services.board --client NAME --export DIR     writes page.html and state.json for the board on claude.ai"""
+import argparse, base64, csv, functools, json, mimetypes, pathlib, re, statistics, subprocess, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 import numpy as np
-from engine.config import ROOT, Client, all_clients, read_json
-from engine.state import IDS, STEPS, Run
+from engine.config import ROOT, Client, all_clients, read_json, write_json
+from engine.state import IDS, STEPS, Run, now
 
 READS = {"researcher": "context/audience.md", "competitor": "research/competitors.md", "validator": "context/priorities.md", "script-writer": "brand/brand-voice.md",
          "voiceover": "brand/brand-voice.md", "motion": "brand/editing-style.md", "sfx": "brand/sound-rules.md", "music": "brand/sound-rules.md",
@@ -82,6 +83,28 @@ class Handler(BaseHTTPRequestHandler):
         self.send(b"not found", "text/plain", 404)
 
 
+def data_uri(path, width=None):
+    """Small copy of an image inside the text, because the hosted page cannot reach this computer."""
+    if width: body, kind = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"scale={width}:-1", "-q:v", "7", "-f", "mjpeg", "-"], capture_output=True, check=True).stdout, "image/jpeg"
+    else: body, kind = path.read_bytes(), mimetypes.guess_type(path.name)[0]
+    return f"data:{kind};base64," + base64.b64encode(body).decode()
+
+
+def export(slug, folder):
+    """state.json goes to the hosted page's database as boards/NAME. page.html is the page itself."""
+    c = Client(slug); d = state(slug); d["synced"] = now(); out = pathlib.Path(folder); out.mkdir(parents=True, exist_ok=True)
+    cover = lambda url: data_uri(c.runs / parse_qs(urlparse(url).query)["run"][0] / "cover.jpg", 130)
+    for r in d["reels"]: r["cover"] = cover(r["cover"])
+    m = (d["run"] or {"details": {}})["details"].get("motion")
+    if m: m["image"] = cover(m["image"])
+    if d["logo"]: d["logo"] = data_uri(next(c.dir / c.brand[k] for k in ("logo_mark", "logo_light") if c.brand.get(k) and (c.dir / c.brand[k]).exists()))
+    write_json(out / "state.json", d)
+    page = re.sub(r"@font-face\{[^}]*\}\n?", "", (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8"))
+    link = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Unbounded:wght@400..800&family=Urbanist:wght@400..800&display=swap">'
+    (out / "page.html").write_text(page.replace("<style>", link + "\n<style>", 1), encoding="utf-8")
+
+
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("--port", type=int, default=8765); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("--port", type=int, default=8765); ap.add_argument("--client"); ap.add_argument("--export"); a = ap.parse_args()
+    if a.export: export(a.client, a.export); raise SystemExit(print("exported to", a.export))
     print(f"board: http://127.0.0.1:{a.port}"); ThreadingHTTPServer(("127.0.0.1", a.port), Handler).serve_forever()

@@ -1,4 +1,5 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Content team board</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent board</title>
+<meta name="claude:search" content="A live board of 11 AI agents making Instagram reels. It shows which agent is working now, what each one produced, the run log, the reels made and the step waiting for approval. Dark panels on a violet and blue ground, also called an agent dashboard or pipeline monitor.">
 <style>
 @font-face{font-family:Unbounded;src:url(/fonts/Unbounded-Variable.ttf);font-weight:200 900}
 @font-face{font-family:Urbanist;src:url(/fonts/Urbanist-Variable.ttf);font-weight:100 900}
@@ -51,12 +52,12 @@ header .num{font-size:20px}select{background:var(--card);color:var(--ink);border
 </style></head><body>
 <main id="board"><svg id="lines" aria-hidden="true"></svg>
 <div id="left"><section id="phone" aria-label="Instagram page"></section><section id="nums" class="panel"></section></div>
-<header class="panel"><div><h1 id="title">11 AI agents run this page. You only approve.</h1><p class="soft" id="sub">Loading</p></div><div id="facts" style="display:flex;gap:26px"></div><select id="pick" aria-label="Client" hidden></select></header>
+<header class="panel"><div><h1 id="title">11 AI agents run this page. You only approve.</h1><p class="soft" id="sub">Loading</p></div><div id="facts" style="display:flex;gap:26px"></div><span id="sync" class="soft"></span><select id="pick" aria-label="Client" hidden></select></header>
 <section id="tree" class="panel"></section><section id="s1" class="panel stage"></section>
 <section id="mid"><div class="panel"><h2>The orchestrator</h2><p class="soft">One Claude that manages all 11 agents</p></div><div id="core"></div><div id="log" class="panel mono" aria-live="polite"></div></section>
 <section id="s2" class="panel stage"></section><section id="s4" class="panel stage"></section><section id="s3" class="panel stage"></section></main>
 <script>{
-const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),fmt=n=>n==null?'-':Intl.NumberFormat('en',{notation:n>9999?'compact':'standard',maximumFractionDigits:1}).format(n);
+const claude=window.claude,$=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),fmt=n=>n==null?'-':Intl.NumberFormat('en',{notation:n>9999?'compact':'standard',maximumFractionDigits:1}).format(n);
 const A={researcher:['Research agent','Finds what people are asking about this week'],competitor:['Competitor agent','Spots the reels going viral in the niche'],validator:['Validator agent','Ranks every topic and picks just one'],
 'script-writer':['Script agent','Writes 5 hooks, keeps the best, then the script'],voiceover:['Voiceover agent','Records the voice and cuts every pause'],motion:['Motion agent','Builds the scenes, movement and captions'],
 sfx:['Sound effects agent','Puts a sound on every move'],music:['Music agent','Adds a track and keeps it under the voice'],reviewer:['Reviewer agent','Checks the hook, captions, facts and audio'],
@@ -95,7 +96,14 @@ function lines(){const o=$('board').getBoundingClientRect(),q=i=>{const b=$(i).g
  const a=q('s1'),b=q('s2'),c=q('s3'),d=q('s4'),m=q('core'),n=q('mid'),st=cur&&Object.keys(G).find(g=>G[g][3].includes(cur)),h='<marker id="h" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" style="fill:#fff;stroke:none"/></marker>';
  const P=[[`M${a.r} ${a.t+46}H${n.l}`,'s1'],[`M${n.r} ${b.t+46}H${b.l}`,'s2'],[`M${b.x} ${b.b}V${c.t}`,'s3','the video',b.x-44,(b.b+c.t)/2],[`M${c.l} ${c.b-26}H${n.r}`,'s4'],[`M${n.l} ${d.b-26}H${d.r}`,'s4'],[`M${d.x} ${d.t}V${a.b}`,'','what worked',d.x+56,(d.t+a.b)/2],[`M${c.r-34} ${c.t}V${b.b}`,'','fix it',c.r-70,(b.b+c.t)/2,1]];
  $('lines').innerHTML=h+P.map(p=>`<path d="${p[0]}" marker-end="url(#h)" class="${p[5]?'dash':p[1]&&p[1]===st?'on':''}"/>`).join('');P.filter(p=>p[2]).forEach(p=>{const t=document.createElement('span');t.className='tag';t.textContent=p[2];t.style.left=p[3]+'px';t.style.top=p[4]+'px';$('board').append(t)})}
+const ago=t=>{const m=Math.round((Date.now()-new Date(t))/6e4);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':new Date(t).toLocaleDateString()};
+let snap=null;const stamp=()=>{if(snap?.synced)$('sync').textContent='Updated '+ago(snap.synced)};setInterval(stamp,3e4);
+async function hosted(){const db=await claude.use('db');if(!db){$('sub').textContent='Sign in to Claude to see the board.';return}
+ const all={};let wait=setTimeout(()=>{$('sub').textContent='Still connecting. Reload the page if this stays.'},1e4);
+ const show=()=>{const n=Object.keys(all).sort();if(!n.length){$('sub').textContent='No run has been sent here yet.';return}snap=all[client]||all[n[0]];draw({...snap,clients:n});stamp()};
+ $('pick').onchange=e=>{client=e.target.value;show()};
+ db.collection('boards').onSnapshot(q=>{clearTimeout(wait);for(const k in all)delete all[k];q.docs.forEach(d=>{const v=d.data();all[v.client]=v});show()},()=>{clearTimeout(wait);$('sub').textContent='The board could not load. Reload the page to try again.'})}
 async function tick(){try{const t=await(await fetch('/api/state'+(client?'?client='+encodeURIComponent(client):''))).text();if(t!==last){last=t;draw(JSON.parse(t))}}catch{$('sub').textContent='The board lost its connection. Start it again with: python -m services.board'}setTimeout(tick,1500)}
 $('pick').onchange=e=>{client=e.target.value;last='';fetch('/api/state?client='+encodeURIComponent(client)).then(r=>r.json()).then(draw)};
-addEventListener('resize',lines);document.fonts.ready.then(lines);tick()
+addEventListener('resize',lines);document.fonts.ready.then(lines);if(window.claude?.use)hosted();else tick()
 }</script></body></html>

@@ -23,24 +23,22 @@ def tone(kind, seed=0):
 
 
 def plan(tl):
-    """Every visual move in the template and the sound that belongs to it. Times mirror template.html."""
+    """Every visual move in the template and the sound that belongs to it. `at` in the timeline drives both picture and sound."""
     cues = []
     add = lambda t, kind, move, gain=1.0: cues.append({"t": round(t, 3), "sound": kind, "move": move, "gain": gain})
     for i, sc in enumerate(tl["scenes"]):
-        s, k = sc["start"], sc["kind"]; dur = max(.8, sc["end"] - s)
+        s, k = sc["start"], sc["kind"]
         if k == "stat":
             add(s + .12, "impact", f"scene {i+1}: number lands")
         else:
             add(max(0, s - .2), "whoosh", f"scene {i+1} enters", .7)
         if k == "list":
-            n = len(sc.get("items", []))
-            for j in range(n): add(s + .4 + j * (dur - .5) / n, "pop", f"scene {i+1}: item {j+1}")
+            for j, t in enumerate(sc["at"]): add(t, "pop", f"scene {i+1}: item {j+1}")
         if k == "chat":
-            n = len(sc.get("messages", []))
             for j, m in enumerate(sc["messages"]):
-                add(s + .2 + j * (dur - .4) / n, "pop" if m["from"] == "them" else "ding", f"scene {i+1}: message {j+1}", .8)
+                add(sc["at"][j], "pop" if m["from"] == "them" else "ding", f"scene {i+1}: message {j+1}", .8)
         if k == "versus":
-            for j in range(2): add(s + .35 + j * .5, "pop", f"scene {i+1}: side {j+1}")
+            for j, t in enumerate(sc["at"]): add(t, "pop", f"scene {i+1}: side {j+1}")
         if k == "cta":
             add(s + .6, "ding", f"scene {i+1}: button")
     return cues

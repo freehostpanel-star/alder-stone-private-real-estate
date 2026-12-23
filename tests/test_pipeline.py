@@ -46,3 +46,43 @@ def test_reel_end_to_end_and_broken_reel(make):
 def test_too_long_is_refused(make):
     run = Run.create(make(), "x"); s = copy.deepcopy(SPEC); s["scenes"][0]["lines"] = [{"cap": "word " * 100}]; write_json(run.path("script.json"), s)
     with pytest.raises(voice.TooLong): voice.make_voice(run)
+
+
+def test_tighten_shortens_pauses_and_moves_word_times():
+    import numpy as np
+    from engine.media import SR
+    from engine.voice import tighten
+    tone = lambda s: np.repeat(np.sin(np.arange(int(s * SR)) / 20)[:, None], 2, 1)
+    x = np.concatenate([tone(1), np.zeros((SR, 2)), tone(1)])      # the second sound starts at 2.0 s
+    y, new = tighten(x, 0.25)
+    assert abs(len(y) / SR - 2.25) < 0.03 and abs(new(2.0) - 1.25) < 0.03 and new(0.5) == 0.5
+    assert abs(y[int((new(2.0) + 0.05) * SR):]).max() > 0.9
+
+
+def test_one_take_times_captions_from_the_recording(tmp_path, monkeypatch):
+    import base64, requests
+    import engine.voice as v, numpy as np
+    from engine.media import SR
+    sent = {}
+    def post(url, json=None, **k):
+        sent.update(json); n = len(json["text"])
+        body = {"audio_base64": base64.b64encode(b"x").decode(), "alignment": {"characters": list(json["text"]), "character_start_times_seconds": [i / 10 for i in range(n)],
+                "character_end_times_seconds": [(i + 1) / 10 for i in range(n)]}}
+        return type("R", (), {"status_code": 200, "json": lambda self: body, "text": ""})()
+    monkeypatch.setattr(requests, "post", post); monkeypatch.setattr(v, "load", lambda p: np.ones((SR * 3, 2)))
+    client = type("C", (), {"secret": lambda self, *a: "k"})()
+    lines = [{"scene": 0, "tts": "[curious] ek do", "cap": "ek do"}, {"scene": 1, "tts": "teen", "cap": "teen"}]
+    v.one_take(client, {"voice_id": "a"}, lines, tmp_path)
+    assert sent["text"] == "[curious] ek do\n\nteen"
+    assert lines[0]["words"] == [1.15, 1.45] and lines[1]["start"] == 1.85      # the tag is never treated as a spoken word
+
+
+def test_visuals_land_on_their_spoken_word():
+    import pytest
+    from engine.voice import visual_times
+    sc = {"kind": "versus", "say": ["jawab", "kaam"]}
+    lines = [{"cap": "Chatbot jawab deta hai...", "start": 1, "end": 3, "words": [1, 1.5, 2, 2.5]}, {"cap": "agent kaam karta hai.", "start": 3.2, "end": 5, "words": [3.2, 3.8, 4.2, 4.6]}]
+    assert visual_times(sc, lines, 1, 5) == [1.5, 3.8]
+    assert visual_times({"kind": "versus"}, lines, 1, 5) == [1.35, 1.85]          # no `say`: spread out as before
+    assert visual_times({"kind": "title"}, lines, 1, 5) == []
+    with pytest.raises(ValueError): visual_times({"kind": "versus", "say": ["kaam", "jawab"]}, lines, 1, 5)

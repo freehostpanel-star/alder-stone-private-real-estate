@@ -26,6 +26,8 @@ Start each agent below with the Agent tool, in this order, one after another. Te
 | 9 | reviewer | review.json |
 | 10 | publisher | approval.json |
 
+Hosted board: if `settings.json` has a `board_url` and this session has the `db_write_files` tool, then after every step run `python -m services.board --client NAME --export .board` and write `.board/state.json` to `boards/NAME` in that artifact. It is only for watching: if it fails, carry on.
+
 validator, voiceover, motion, sfx, music and reviewer mark their own step. For researcher, competitor and script-writer, you mark it: `python -m engine step --client NAME --run ID AGENT working` before, `done --note "short result"` after. Use `skipped --note "why"` only for competitor. The live board shows these marks, so they must be true.
 
 If the owner gave the topic, write it to `topics.json` with a source, skip steps 1-2 and still run the validator.

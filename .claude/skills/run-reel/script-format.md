@@ -19,5 +19,7 @@ Every scene has `kind`, optional `kicker` (small label), and `lines`: `[{"tts":"
 | versus | title, left {label,value,sub}, right {label,value,sub} (value: one short word or number) |
 | cta | headline, button. Always last |
 
+`say` (chat, list, versus): one caption word for each message, item or side, in order. Each part appears, with its sound, exactly when that word is spoken: `"say":["jawab","kaam"]`. Put the punchline part on the punchline word. Without `say` they are spread evenly.
+
 Headlines: `|` new line, `[g]words[/g]` brand gradient, `[s]words[/s]` elegant italic. Up to about 14 characters a line at the default size.
 Captions (`cap`): up to 60 characters. Same meaning as `tts`, in the script the audience reads.

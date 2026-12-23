@@ -18,7 +18,7 @@
 ## Every day
 - Make a reel: `/run-reel` in Claude Code
 - Approvals and posting (keep running): `python -m services.telegram_bot`
-- Live board: `python -m services.board`, then open http://127.0.0.1:8765
+- Live board: `python -m services.board`, then open http://127.0.0.1:8765. To see it from a phone, ask Claude to put it on claude.ai: it uses `--client NAME --export .board` and updates that page after every step.
 
 ## Going live
 Every client starts in **test mode**: approving posts nothing. When a test reel looks right, set `"publish_mode": "live"` in `clients/NAME/settings.json`. Approved reels are then posted at `post_time`.
@@ -29,7 +29,7 @@ Every client starts in **test mode**: approving posts nothing. When a test reel 
 - Each client has its own keys, data and approval chat. Client folders are never committed.
 
 ## Good to know
-- The voice is ElevenLabs when its key is set, otherwise Microsoft's free voice.
+- The voice is ElevenLabs when its key is set, otherwise Microsoft's free voice. Pick the person with `voice_id` in the client's `settings.json`.
 - Competitor lookup on Instagram needs a Facebook-login token and only sees public professional accounts.
 - Tests: `python -m pytest -q`
 - Fonts: SIL Open Font License. Template and music generator from Reel Engine by ScaleDen Media.
