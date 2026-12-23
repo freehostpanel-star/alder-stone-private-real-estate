@@ -1,0 +1,7 @@
+clients
+tests
+services
+.claude
+.board
+*.py
+requirements.txt

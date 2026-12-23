@@ -36,7 +36,7 @@ def tighten(x, longest):
     return out, lambda t: t - sum(max(0, min(t, b) - a) for a, b in cuts)
 
 
-def one_take(client, cfg, lines, folder):
+def one_take(client, cfg, lines, folder, say_now=lambda t: None):
     """Records all lines together. Sets start, end and word times on each line from the real speech. Returns the audio."""
     import requests
     vid = cfg.get("voice_id") or client.secret("ELEVENLABS_VOICE_ID", True); parts, pos, text = [], [], ""
@@ -46,11 +46,12 @@ def one_take(client, cfg, lines, folder):
     body = {"text": text, "model_id": cfg.get("model", "eleven_v4"), **({"voice_settings": cfg["settings"]} if cfg.get("settings") else {})}
     key = hashlib.sha256(json.dumps([vid, body, cfg.get("take", 1)], sort_keys=True).encode()).hexdigest()[:16]; mp3, al = folder / f"{key}.mp3", folder / f"{key}.json"
     if not (mp3.exists() and al.exists()):
+        say_now(f"Recording {len(lines)} lines in one take")
         r = requests.post(f"https://api.elevenlabs.io/v1/text-to-speech/{vid}/with-timestamps", params={"output_format": "mp3_44100_128"}, json=body, timeout=120,
                           headers={"xi-api-key": client.secret("ELEVENLABS_API_KEY") or "proxy-injected"})     # in Claude's cloud the network adds the real key
         if r.status_code != 200: raise RuntimeError(f"ElevenLabs error {r.status_code}: {r.text[:200]}")
         d = r.json(); mp3.write_bytes(base64.b64decode(d["audio_base64"])); write_json(al, d["alignment"])
-    a = read_json(al); st, en = a["character_start_times_seconds"], a["character_end_times_seconds"]
+    say_now("Shortening long pauses and timing every word"); a = read_json(al); st, en = a["character_start_times_seconds"], a["character_end_times_seconds"]
     if "".join(a["characters"]) != text: raise RuntimeError("the voice service returned timings for a different text")
     lead = 0.15; x, new = tighten(load(mp3), cfg.get("max_pause", 0.26)); st, en = [new(t) for t in st], [new(t) for t in en]
     for l, p, q in zip(lines, pos, parts):
@@ -103,8 +104,9 @@ def make_voice(run):
     if empty:
         raise ValueError(f"scenes {empty} have no lines")
     t, prev, placed = 0.3, None, []
-    whole = one_take(c, cfg, lines, clips) if provider == "elevenlabs" else None
-    for l in lines if whole is None else []:
+    whole = one_take(c, cfg, lines, clips, lambda t: run.progress("voiceover", t)) if provider == "elevenlabs" else None
+    for n, l in enumerate(lines if whole is None else []):
+        run.progress("voiceover", f"Recording line {n + 1} of {len(lines)}", 100 * n / len(lines), log=False)
         if provider == "none":
             d = 0.6 + 0.33 * len(l["cap"].split())
         else:

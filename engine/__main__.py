@@ -18,6 +18,7 @@ def main(argv=None):
     p = cmd("new-run", "start a run", False); p.add_argument("--name", default="reel"); p.add_argument("--date")
     cmd("status", "where the run is and what comes next")
     p = cmd("step", "mark a step"); p.add_argument("id", choices=IDS); p.add_argument("status", choices=["working", "done", "failed", "skipped"]); p.add_argument("--note", default="")
+    p = cmd("say", "tell the board what an agent is doing right now"); p.add_argument("id", choices=IDS); p.add_argument("text")
     cmd("pick-topic", "rank topics.json, write next-reel.md"); cmd("check-script", "check script.json before recording")
     cmd("voice", "record the voiceover"); cmd("stills", "one still per scene + layout check"); cmd("video", "render the reel")
     p = cmd("sfx", "place sound effects"); p.add_argument("--replan", action="store_true")
@@ -55,6 +56,7 @@ def main(argv=None):
         d = run.data; print(run.id, "| fix round", d["fix_round"], "| next:", run.next_step())
         for i in IDS: print(f"  {i:14}{d['steps'][i]['status']:9}{d['steps'][i].get('note', '')}")
     elif a.cmd == "step": run.step(a.id, a.status, a.note)
+    elif a.cmd == "say": run.progress(a.id, a.text)
     elif a.cmd == "pick-topic":
         b, rows = auto("validator", lambda: topics.pick(run), lambda r: f"picked: {r[0]['topic']}")
         for r in rows: print(r["total"], r["topic"], "BLOCKED: " + ", ".join(r["blocked"]) if r["blocked"] else "")
@@ -73,7 +75,7 @@ def main(argv=None):
     elif a.cmd == "mix":
         m = auto("music", lambda: mix.make_mix(run), lambda r: "music under the voice"); print("final.mp4 ready. Voice above music and effects:", "no voice" if m is None else f"{m:.1f} dB")
     elif a.cmd == "review":
-        run.step("reviewer", "working"); rv = review.review(run, a.verdict, a.issue); print(json.dumps(rv, ensure_ascii=False, indent=1)); return 0 if rv["verdict"] == "pass" else 1
+        run.step("reviewer", "working"); run.progress("reviewer", "Measuring size, loudness, length and readability"); rv = review.review(run, a.verdict, a.issue); print(json.dumps(rv, ensure_ascii=False, indent=1)); return 0 if rv["verdict"] == "pass" else 1
     elif a.cmd == "fix-round":
         n = run.data["fix_round"] + 1
         if n > c.settings["max_fix_rounds"]: sys.exit("no fix rounds left. Use send: the open issues go to the owner with the video.")

@@ -35,6 +35,7 @@ def make_mix(run):
         f = min(n, int(1.5 * SR)); mu[-f:] *= np.linspace(1, 0, f)[:, None]
     else:
         mu = fit(music_bed(D, seed=zlib.crc32(run.id.encode()) % 1000), D)
+    run.progress("music", "Lowering the music under every spoken word")
     voice, fx = fit(load(run.path("voice.wav")), D), fit(load(run.path("sfx.wav")), D); mask = speech_mask(tl, n)
     voiced = tl["voice"] != "none"
     if voiced:

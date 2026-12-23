@@ -32,6 +32,7 @@ def _part(args):
                                  "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "6M", "-bufsize", "12M", "-profile:v", "high",
                                  "-pix_fmt", "yuv420p", "-g", "60", "-threads", "1", str(out)], stdin=subprocess.PIPE)
         for f in range(first, last):
+            if (f - first) % 15 == 0: pathlib.Path(f"{out}.n").write_text(str(f - first))
             pg.evaluate(f"window.setTime({f / FPS})"); proc.stdin.write(pg.screenshot(type="jpeg", quality=92))
         proc.stdin.close(); code = proc.wait(); br.close()
     if code: raise RuntimeError("ffmpeg failed while rendering")
@@ -68,14 +69,20 @@ def make_stills(run):
 
 
 def make_video(run):
-    files, problems = make_stills(run)
+    run.progress("motion", "Building the scenes and checking that no text is cut off"); files, problems = make_stills(run)
     tl, init = _init(run); tpl = run.client.settings.get("template", "reel"); total = int(round(tl["duration"] * FPS))
     n = max(1, min(4, (os.cpu_count() or 2))); cuts = [round(total * i / n) for i in range(n + 1)]
     parts = [run.path(f"part{i}.mp4") for i in range(n)]
     with cf.ProcessPoolExecutor(n, mp_context=mp.get_context("spawn")) as ex:
-        list(ex.map(_part, [(init, tpl, cuts[i], cuts[i + 1], parts[i]) for i in range(n)]))
+        jobs = [ex.submit(_part, (init, tpl, cuts[i], cuts[i + 1], parts[i])) for i in range(n)]
+        run.progress("motion", f"Drawing {total} frames of {len(tl['scenes'])} scenes", 0)
+        while cf.wait(jobs, timeout=1.5, return_when=cf.FIRST_EXCEPTION).not_done and not any(j.done() and j.exception() for j in jobs):
+            got = sum(int(q.read_text() or 0) for i in range(n) if (q := pathlib.Path(f"{parts[i]}.n")).exists())
+            run.progress("motion", f"Drawing frame {got} of {total}", 100 * got / total, log=False)
+        for j in jobs: j.result()
+    run.progress("motion", "Joining the parts into one video")
     lst = run.path("parts.txt"); lst.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
     ff("-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", "-movflags", "+faststart", run.path("reel.mp4"))
-    for p in [*parts, lst]: p.unlink()
+    for p in [*parts, lst, *run.dir.glob("part*.n")]: p.unlink()
     ff("-ss", max(.5, tl["scenes"][0]["end"] - .3), "-i", run.path("reel.mp4"), "-frames:v", "1", "-vf", "scale=540:-1", run.path("cover.jpg"))
     return problems

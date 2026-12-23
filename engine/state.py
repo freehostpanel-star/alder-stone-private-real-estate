@@ -1,6 +1,7 @@
 """Run state. run.json says where a run is; events.jsonl is the log. The live board reads both."""
 import datetime as dt, json, re
 from zoneinfo import ZoneInfo
+from . import live
 from .config import read_json, write_json
 
 STEPS = [  # (id, stage, output file)
@@ -60,21 +61,33 @@ class Run:
         if status not in ("next", "working", "done", "failed", "skipped"):
             raise ValueError(f"unknown status {status!r}")
         d = self.data; s = d["steps"][sid]
-        s.update(status=status, note=note)
+        s.pop("doing", None); s.pop("pct", None); s.update(status=status, note=note)
         s["started" if status == "working" else "ended"] = now()
         if status == "working":
             for later in IDS[IDS.index(sid) + 1:]:
                 d["steps"][later] = {"status": "next"}
         write_json(self.dir / "run.json", d)
-        self.log(sid, note or status)
+        self.log(sid, note or status, status)
+
+    def progress(self, sid, text, pct=None, log=True):
+        """What the agent is doing right now. pct is 0-100 when it is really measured. Ignored unless the step is working."""
+        d = self.data; s = d["steps"][sid]
+        if s["status"] != "working": return
+        s["doing"] = str(text)[:140]
+        if pct is None: s.pop("pct", None)
+        else: s["pct"] = max(0, min(100, int(pct)))
+        write_json(self.dir / "run.json", d)
+        if log: self.log(sid, text)
+        else: live.push(self)
 
     def next_step(self):
         st = self.data["steps"]
         return next((i for i in IDS if st[i]["status"] not in ("done", "skipped")), None)
 
-    def log(self, who, text):
+    def log(self, who, text, status=None):
         with open(self.dir / "events.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps({"at": now(), "who": who, "text": str(text)[:300]}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"at": now(), "who": who, "text": str(text)[:300], **({"status": status} if status else {})}, ensure_ascii=False) + "\n")
+        live.push(self)
 
     def events(self, n=50):
         p = self.dir / "events.jsonl"

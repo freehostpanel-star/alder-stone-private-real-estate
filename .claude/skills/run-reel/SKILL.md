@@ -26,7 +26,7 @@ Start each agent below with the Agent tool, in this order, one after another. Te
 | 9 | reviewer | review.json |
 | 10 | publisher | approval.json |
 
-Hosted board: if `settings.json` has a `board_url` and this session has the `db_write_files` tool, then after every step run `python -m services.board --client NAME --export .board` and write `.board/state.json` to `boards/NAME` in that artifact. It is only for watching: if it fails, carry on.
+The live board: every `step` and script command updates it by itself. For agents that think instead of running scripts (competitor, script-writer, analyst), tell them to report what they are doing 3-6 times, in plain words a viewer understands: `python -m engine say --client NAME --run ID AGENT "Reading 12 comments about late replies"`. The researcher has no shell, on purpose, because it reads strangers' text: post its progress yourself. Only say what is really happening. If `board_url` is set in `settings.json`, the same updates also go to the online board.
 
 validator, voiceover, motion, sfx, music and reviewer mark their own step. For researcher, competitor and script-writer, you mark it: `python -m engine step --client NAME --run ID AGENT working` before, `done --note "short result"` after. Use `skipped --note "why"` only for competitor. The live board shows these marks, so they must be true.
 

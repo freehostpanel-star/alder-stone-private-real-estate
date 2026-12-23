@@ -1,6 +1,6 @@
 """Live board. Shows only what is really in the run files.   python -m services.board   then open http://127.0.0.1:8765
    python -m services.board --client NAME --export DIR     writes page.html and state.json for the board on claude.ai"""
-import argparse, base64, csv, functools, json, mimetypes, pathlib, re, statistics, subprocess, wave
+import argparse, base64, csv, datetime as dt, functools, json, mimetypes, pathlib, re, statistics, subprocess, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 import numpy as np
@@ -53,8 +53,9 @@ def state(slug=None):
     out["reels"] = [{"title": (read_json(p.parent / "script.json") or {}).get("title", p.parent.name), "cover": f"/cover?client={c.slug}&run={p.parent.name}", "views": views.get(p.parent.name)} for p in dirs if (p.parent / "cover.jpg").exists()][:9]
     out["totals"] = {k: sum(p.get(k) or 0 for p in posts) for k in ("views", "saved", "shares", "comments")} if posts else None
     if run:
-        d = run.data; cur = next((s for s in IDS if d["steps"][s]["status"] == "working"), None)
-        out["run"] = {"id": run.id, "round": d["fix_round"], "steps": d["steps"], "current": cur, "next": run.next_step(), "events": run.events(40), "details": details(run),
+        d = run.data; out["synced"] = dt.datetime.fromtimestamp((run.dir / "run.json").stat().st_mtime, dt.timezone.utc).isoformat()
+        cur = next((s for s in IDS if d["steps"][s]["status"] == "working"), None)
+        out["run"] = {"id": run.id, "round": d["fix_round"], "steps": d["steps"], "current": cur, "next": run.next_step(), "events": run.events(250), "details": details(run),
                       "files": sorted(p.name for p in run.dir.iterdir() if p.name in {s[2] for s in STEPS} | {"timeline.json", "cues.json", "script.json"})}
         if seen: out["run"]["details"]["analyst"] = {"text": f"middle reel {statistics.median(seen):,.0f} views"}
     look = READS[(run and (out["run"]["current"] or out["run"]["next"])) or "analyst"]; f = c.dir / look
@@ -90,15 +91,25 @@ def data_uri(path, width=None):
     return f"data:{kind};base64," + base64.b64encode(body).decode()
 
 
-def export(slug, folder):
-    """state.json goes to the hosted page's database as boards/NAME. page.html is the page itself."""
-    c = Client(slug); d = state(slug); d["synced"] = now(); out = pathlib.Path(folder); out.mkdir(parents=True, exist_ok=True)
-    cover = lambda url: data_uri(c.runs / parse_qs(urlparse(url).query)["run"][0] / "cover.jpg", 130)
+@functools.lru_cache(32)
+def small_cover(path, mtime):
+    return data_uri(pathlib.Path(path), 150)
+
+
+def hosted_state(slug):
+    """The same state as the local board, with pictures inside it, for a page that cannot reach this computer."""
+    c = Client(slug); d = state(slug); d["synced"] = now(); d["clients"] = [slug]
+    cover = lambda url: (lambda p: small_cover(str(p), p.stat().st_mtime))(c.runs / parse_qs(urlparse(url).query)["run"][0] / "cover.jpg")
     for r in d["reels"]: r["cover"] = cover(r["cover"])
     m = (d["run"] or {"details": {}})["details"].get("motion")
     if m: m["image"] = cover(m["image"])
     if d["logo"]: d["logo"] = data_uri(next(c.dir / c.brand[k] for k in ("logo_mark", "logo_light") if c.brand.get(k) and (c.dir / c.brand[k]).exists()))
-    write_json(out / "state.json", d)
+    return d
+
+
+def export(slug, folder):
+    """state.json goes to the claude.ai page's database as boards/NAME. page.html is the page itself."""
+    out = pathlib.Path(folder); out.mkdir(parents=True, exist_ok=True); write_json(out / "state.json", hosted_state(slug))
     page = re.sub(r"@font-face\{[^}]*\}\n?", "", (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8"))
     link = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Unbounded:wght@400..800&family=Urbanist:wght@400..800&display=swap">'
     (out / "page.html").write_text(page.replace("<style>", link + "\n<style>", 1), encoding="utf-8")
