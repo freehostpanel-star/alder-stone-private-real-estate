@@ -8,15 +8,17 @@ VOICE_DB, MUSIC_DB, OPEN_DB = -18.0, -36.0, -25.0   # levels: voice, music under
 
 
 def duck_curve(tl, n):
-    """1 while someone speaks, 0 in gaps, with smooth edges."""
-    g = np.zeros(n)
+    """1 while someone speaks, 0 in gaps, with smooth edges. 1.7 in a short gap: a breath or laugh there is quiet, so music drops further."""
+    g = np.zeros(n); soft = []
     if tl["voice"] == "none":
         return g
     for l, nxt in zip(tl["lines"], [*tl["lines"][1:], None]):
-        end = nxt["start"] if nxt and nxt["start"] - l["end"] < .8 else l["end"] + .1   # short gaps hold a breath or a laugh: music stays low
-        g[max(0, int((l["start"] - .12) * SR)):int(end * SR)] = 1
+        gap = nxt["start"] - l["end"] if nxt else 9
+        g[max(0, int((l["start"] - .12) * SR)):int((nxt["start"] if gap < .8 else l["end"] + .1) * SR)] = 1
+        if .3 <= gap < .8: soft.append((l["end"] - .06, nxt["start"] - .06))
+    for a, b in soft: g[int(a * SR):int(b * SR)] = 1.7
     k = int(.18 * SR); c = np.cumsum(np.concatenate([np.zeros(k), g, np.zeros(k)]))
-    return np.clip(((c[k:] - c[:-k]) / k)[k // 2:k // 2 + n], 0, 1)
+    return np.clip(((c[k:] - c[:-k]) / k)[k // 2:k // 2 + n], 0, 1.7)
 
 
 def speech_mask(tl, n):

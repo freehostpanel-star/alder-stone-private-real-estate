@@ -101,4 +101,19 @@ def test_music_stays_low_in_a_short_gap_only():
     from engine.mix import duck_curve
     from engine.media import SR
     g = duck_curve({"voice": "x", "lines": [{"start": .5, "end": 2}, {"start": 2.6, "end": 4}, {"start": 6, "end": 7}]}, 8 * SR)
-    assert g[int(2.3 * SR)] > .99 and g[5 * SR] < .01
+    assert g[int(2.3 * SR)] > 1.6 and .99 < g[int(1.5 * SR)] < 1.01 and g[5 * SR] < .01
+
+
+def test_chat_card_never_jumps(make):
+    from playwright.sync_api import sync_playwright
+    run = Run.create(make(), "x"); s = copy.deepcopy(SPEC); d = run.client.dir / "brand" / "images"; d.mkdir(parents=True)
+    (d / "a.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"/>')
+    s["scenes"][1] = {"kind": "chat", "messages": [{"from": "bot", "image": "a.svg", "text": "A long first message that needs two lines"}, {"from": "them", "text": "A long answer that also needs two lines"}, {"from": "bot", "text": "Done"}],
+                      "lines": [{"cap": "One thing and next thing"}]}
+    write_json(run.path("script.json"), s); voice.make_voice(run); tl, init = render._init(run); sc = tl["scenes"][1]
+    with sync_playwright() as p:
+        br, pg = render._page(p, init, "reel"); boxes = set()
+        for t in [sc["start"] + .5, *[a + d for a in sc["at"][1:] for d in (-.3, .4)]]:
+            pg.evaluate(f"window.setTime({t})"); boxes.add(pg.evaluate("document.querySelector('.phone').offsetHeight+','+document.querySelector('.phone').offsetTop"))
+        br.close()
+    assert len(boxes) == 1 and int(boxes.pop().split(",")[0]) > 700

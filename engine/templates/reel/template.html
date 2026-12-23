@@ -125,7 +125,9 @@ const SC=TL.scenes.map((sc,i)=>{
     o.hw=rich(el.querySelector('.h'),sc.headline||''); o.btn=el.querySelector('.btn'); }
   return o; });
 // fit big stat
-let fitted=false; function fit(){ document.querySelectorAll('.big').forEach(b=>{let fs=250; b.style.fontSize=fs+'px'; while(b.scrollWidth>860&&fs>90){fs-=6;b.style.fontSize=fs+'px';}}); fitted=true; }
+let fitted=false; function fit(){ document.querySelectorAll('.big').forEach(b=>{let fs=250; b.style.fontSize=fs+'px'; while(b.scrollWidth>860&&fs>90){fs-=6;b.style.fontSize=fs+'px';}});
+  // a chat keeps its full height from the start, so the card never jumps when a message arrives
+  SC.filter(o=>o.msgs).forEach(o=>{ o.msgs.forEach(m=>{m.d.style.display='block'; if(m.ty)m.ty.style.display='none';}); const b=o.el.querySelector('.msgs'); b.style.minHeight=b.offsetHeight+'px'; }); fitted=true; }
 (()=>{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');const d=x.createImageData(256,256);for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=255}x.putImageData(d,0,0);$('grain').style.backgroundImage=`url(${c.toDataURL()})`})();
 
 let capId=null;
