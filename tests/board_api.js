@@ -66,6 +66,7 @@ async function telegram(go, cookie, push, d) {
   await tap('ok', 'token-number-one'); assert.equal((await now()).status, 'pending'); await tap('ok', 'token-number-two'); assert.equal((await now()).status, 'approved');
   const run = JSON.parse(H.acme).run; assert.equal(run.steps.approval.status, 'done'); assert.equal(run.next, 'publisher');
   await talking({ api, hook, msg, last, sent, id: () => n });
+  await meetings({ go, cookie, push, d, last });
   await onboarding({ go, cookie, push, api, hook, msg, last, sent, video, sha256, steps, id: () => n });
   await page({ action: 'off' }); assert.equal((await (await api('status?client=acme')).json()).connected, false); global.fetch = real;
 }
@@ -83,6 +84,20 @@ async function talking({ api, hook, msg, last, sent, id }) {
   let a = await got(); assert.deepEqual([a.open, a.answers.map(x => x.answer), a.waiting], [false, ['Followers', '50 naye leads'], ['face']]);
   assert.equal((await (await post('ask', { questions: Q.slice(0, 2) })).json()).asked, 0); await hook(msg(42, '/sawaal')); assert.match(last('sendMessage').text, /Goal\?/); assert.equal((await got()).answers.length, 0); await hook(msg(5, 'x')); assert.equal((await got()).answers.length, 0);
   for (const w of ['Leads', 'x', 'y']) await hook(msg(42, w));
+}
+
+/* the meeting room: only for who is signed in, private notes never reach a guest or the board page, wishes are written down */
+async function meetings({ go, cookie, push, d, last }) {
+  const eng = (p, b, k = KEY) => go('/api/meeting/' + p, { method: b ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, body: b && JSON.stringify(b) }), me = (p, b, h = { cookie }) => go('/api/meeting/' + p + '?client=acme', { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+  const v = n => 'voice' + 'x'.repeat(10) + n, room = { agent_id: 'agent_12345678', team: { monitor: { label: 'Monitor', voice: v(1), about: 'host' }, 'script-writer': { label: 'Script', voice: v(2), about: 'writer' }, music: { label: 'Music', voice: v(3), about: 'mood' } } };
+  assert.equal((await me('open', {})).status, 409); assert.equal((await eng('setup', room, 'no')).status, 401); assert.equal((await eng('setup', { ...room, agent_id: 'x' })).status, 400); assert.equal((await eng('setup', room)).status, 200);
+  await push(KEY, { ...d, run: null, meeting: { by: { monitor: 'M {{x}}', 'script-writer': 'HOOK', music: 'm'.repeat(2000) }, private: 'SECRET' } });
+  assert.equal((await me('open', {}, {})).status, 404); const board = await (await go('/api/state', { headers: { cookie } })).text(); assert.ok(!/SECRET|HOOK/.test(board));
+  let r = await (await me('open', { who: ['script-writer', 'nobody'], guest: true })).json(); assert.deepEqual(Object.keys(r.team), ['monitor', 'script-writer']); assert.ok(!/SECRET/.test(JSON.stringify(r))); assert.match(r.vars.facts, /HOOK/); assert.ok(!r.vars.facts.includes('{{')); assert.match(r.vars.facts, /Music \(not in the room\)/); assert.match(r.vars.hello, /Script hai\./);
+  r = await (await me('open', { who: [] })).json(); assert.ok(!/SECRET/.test(r.vars.facts)); r = await (await me('open', { who: [], guest: false })).json(); assert.match(r.vars.facts, /SECRET/);
+  assert.equal((await me('note', { agent: 'Script', text: '' })).status, 409); await me('note', { agent: 'Script', text: 'Comedy zyada', guest: false }); r = await (await eng('notes?client=acme')).json(); assert.deepEqual([r.notes.length, r.notes[0].agent, r.notes[0].text, r.notes[0].guest], [1, 'Script', 'Comedy zyada', false]);
+  await me('end', { minutes: 3.4, notes: [{ agent: 'Script', text: 'Comedy zyada' }] }); assert.match(last('sendMessage').text, /3 min[\s\S]*Script: Comedy zyada/);
+  const js = await go('/meeting.js', { headers: { cookie } }); assert.match(js.headers.get('content-type'), /javascript/); assert.equal((await go('/meeting.js')).status, 404); assert.match((await go('/', { headers: { cookie } })).headers.get('content-security-policy'), /connect-src 'self' wss:\/\/api\.elevenlabs\.io;/);
 }
 
 /* a pretend Meta: one good code, and a login that shared one or two accounts */

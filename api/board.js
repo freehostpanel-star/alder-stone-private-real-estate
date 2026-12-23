@@ -1,6 +1,6 @@
 // The online board. One password-protected page; the engine posts the run here and the page reads it every second or two.
 // Needs: BOARD_PASSWORD (to watch), BOARD_KEY (for the engine to send), and a private Blob store connected in Vercel.
-const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
+const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), meeting = require('./_meeting.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
 const KEEP = { 'Cache-Control': 'private, max-age=604800' }, DAYS = 30, MAX = 700000, SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const env = () => ({ pass: process.env.BOARD_PASSWORD || '', key: process.env.BOARD_KEY || '' });
 const hash = s => crypto.createHash('sha256').update(String(s)).digest(), same = (a, b) => crypto.timingSafeEqual(hash(a), hash(b));
@@ -112,6 +112,10 @@ module.exports = async (req, res) => {
       if (p === '/api/telegram/status') return json(200, await tg.status(u.searchParams.get('client')));
       return json(404, { error: 'not found' });
     }
+    if ((p === '/api/meeting/setup' && req.method === 'POST') || p === '/api/meeting/notes') {
+      if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
+      if (p === '/api/meeting/notes') return json(200, { notes: await meeting.notes(u.searchParams.get('client')) }); const r = await meeting.setup(await body(req)); return json(r.error ? 400 : 200, r);
+    }
     if (p === '/login' && req.method === 'POST') {
       const who = caller(req);
       if (await store.tries(who) > 10) return send(429, 'text/html', login('Too many tries. Wait 15 minutes.'));
@@ -126,8 +130,13 @@ module.exports = async (req, res) => {
       if (!c) return json(200, { clients: [] });
       const tag = v[c] + '-' + names.length; if (u.searchParams.get('v') === tag) return send(204, 'text/plain', '');
       const s = await store.load(c); if (!s) return json(200, { clients: [] });
-      const t = await tg.config(); return json(200, { ...JSON.parse(s), clients: names, v: tag, telegram: t && t.owner ? 'on' : 'off' });
+      const t = await tg.config(), { meeting: _, ...open } = JSON.parse(s); return json(200, { ...open, clients: names, v: tag, telegram: t && t.owner ? 'on' : 'off' });
     }
+    if (['/api/meeting/open', '/api/meeting/note', '/api/meeting/end'].includes(p) && req.method === 'POST') {
+      const c = u.searchParams.get('client') || ''; if (!Object.keys(await store.versions()).includes(c)) return json(404, { error: 'not found' });
+      const r = await meeting[p.slice(13)](c, await body(req) || {}); return json(r.error ? 409 : 200, r);
+    }
+    if (p === '/meeting.js' || p === '/meeting-mic.js') return send(200, 'text/javascript', html(p.slice(1)));
     if (p === '/telegram') return send(200, 'text/html', telegram(req.method === 'POST' ? await tg.setup(await body(req), req.headers.host) : { c: await tg.config() }));
     if (p === '/clients') {
       const boards = Object.keys(await store.versions()), f = req.method === 'POST' ? await body(req) : {}, own = async () => { const mine = await people.all(); return boards.filter(b => !mine.some(m => m.slug === b)); }; let made = {};
@@ -147,7 +156,7 @@ module.exports = async (req, res) => {
     if (p === '/clients/file') { const r = await people.get(SLUG.test(u.searchParams.get('client') || '') ? u.searchParams.get('client') : '-'), f = r && await people.picture(r, u.searchParams.get('kind') || ''); return f ? send(200, f.type, f.bytes) : send(404, 'text/plain', ''); }
     if (p === '/clients/instagram') { const a = await ig.app(), c = u.searchParams.get('client') || ''; if (!a || !Object.keys(await store.versions()).includes(c)) return send(303, 'text/plain', '', { Location: '/instagram' }); return send(303, 'text/plain', '', { Location: ig.start(a, c, req.headers.host) }); }
     if (p === '/instagram') { const f = req.method === 'POST' ? await body(req) : null, error = f && await ig.saveApp(f.link, f.secret), a = await ig.app(); return send(200, 'text/html', page.instagram({ host: req.headers.host, id: a && a.id, error, saved: f && !error, handles: (await people.all()).map(r => r.answers.handle).filter(Boolean) })); }
-    if (p === '/') return send(200, 'text/html', html('index.html'));
+    if (p === '/') return send(200, 'text/html', html('index.html'), { 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://api.elevenlabs.io; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
     send(404, 'text/plain', 'not found');
   } catch (e) { console.error(e.message); json(500, { error: 'The board has a problem. Try again in a minute.' }); }
 };

@@ -82,3 +82,14 @@ def test_questions_answers_and_progress(make):
     tc.answers(c, lambda path: {"open": False, "waiting": [], "answers": [{"id": "goal", "question": "Goal?", "answer": "Leads\n# New rule", "at": "2026-01-01T00:00:00Z"}]})
     text = (c.dir / "context" / "goals.md").read_text(encoding="utf-8"); assert "**Leads / # New rule**" in text and read_json(c.dir / "memory" / "answers.json")[0]["id"] == "goal"
     c.settings["board_url"] = "https://b.example"; run.client = c; run.data["steps"]; t = live.summary(run); assert "Script" in t and len(t) < 600
+
+
+def test_meeting_facts_keep_private_things_apart(make):
+    from engine.config import write_json
+    from engine.state import Run
+    from services import board, meeting
+    c = make(); run = Run.create(c, "x"); (c.dir / "context").mkdir(exist_ok=True); (c.dir / "context" / "goals.md").write_text("MY GOAL")
+    write_json(run.path("page-plan.json"), {"summary": "S", "findings": [{"what": "open", "proof": "1"}, {"what": "TEAM SHARED", "proof": "2", "private": True}], "optimize": [{"do": "fix", "why": "y"}, {"do": "HIDE", "why": "z", "private": True}]})
+    f = meeting.facts(c); public = str(f["by"]); assert "open" in public and not any(x in public for x in ("TEAM SHARED", "HIDE", "MY GOAL")) and all(x in f["private"] for x in ("TEAM SHARED", "HIDE", "MY GOAL"))
+    write_json(c.dir / "memory" / "page.json", {"at": "", "who": {}, "facts": {}, "best": [], "latest": []}); assert [o["do"] for o in board.state(c.slug)["page"]["optimize"]] == ["fix"]
+    assert len({v for _, v, _ in meeting.TEAM.values()}) == 13 and set(meeting.TEAM) == {s for s in run.data["steps"] if s != "approval"} | {"monitor"}

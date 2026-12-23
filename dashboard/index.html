@@ -71,7 +71,7 @@ header{display:flex;align-items:center;gap:10px 22px;flex-wrap:wrap}header>div:f
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.halo i{background:var(--hue)}#lines circle{display:none}}
 </style></head><body>
 <main id="board">
-<header class="panel"><div><h1 id="title">13 AI agents run this page. You only approve.</h1><p class="soft" id="sub">Loading</p></div><div id="facts" style="display:flex;gap:22px"></div><button id="play" hidden>Replay last run</button><select id="pick" aria-label="Client" hidden></select><a id="people" href="/clients">Clients</a><a id="live" href="#flow"><i></i><span>Connecting</span></a></header>
+<header class="panel"><div><h1 id="title">13 AI agents run this page. You only approve.</h1><p class="soft" id="sub">Loading</p></div><div id="facts" style="display:flex;gap:22px"></div><button id="meet" hidden>Meeting</button><button id="play" hidden>Replay last run</button><select id="pick" aria-label="Client" hidden></select><a id="people" href="/clients">Clients</a><a id="live" href="#flow"><i></i><span>Connecting</span></a></header>
 <section id="page" class="panel" aria-label="The Instagram account"></section>
 <section id="flow" aria-label="The agents in working order"><svg id="lines" aria-hidden="true"></svg></section>
 <section id="time" class="panel"></section><section id="tree" class="panel"></section></main>
@@ -189,5 +189,5 @@ async function tick(once){if(!document.hidden||!snap)try{const r=await fetch('/a
   if(r.status===401)return location.reload();if(r.status===200){const t=await r.text(),D=JSON.parse(t);v=D.v||'';if(t!==tick.last){tick.last=t;got(D)}}else if(r.status!==204)throw 0;failedAt=0}catch{failedAt=failedAt||Date.now();status()}
  if(once!==true)setTimeout(tick,local?800:snap?.run?.current&&snap.run.current!=='approval'?1500:5000)}
 new ResizeObserver(()=>lines()).observe($('flow'));document.fonts.ready.then(()=>{lineKey='';lines()});
-if(claude?.use)hosted();else{$('pick').onchange=e=>{client=e.target.value;v='';stop();tick(true)};document.addEventListener('visibilitychange',()=>document.hidden||tick(true));tick()}
+if(claude?.use)hosted();else{if(!local||location.search.includes('room')){const m=$('meet');m.hidden=false;window.Board={A,av,ids,now:()=>snap};m.onclick=()=>{if(!snap?.client)return;if(m.ready)return Room.open();m.disabled=true;const j=document.createElement('script');j.src='/meeting.js';j.onload=()=>{m.ready=1;m.disabled=false;Room.open()};j.onerror=()=>{m.disabled=false;j.remove()};document.body.append(j)}}$('pick').onchange=e=>{client=e.target.value;v='';stop();tick(true)};document.addEventListener('visibilitychange',()=>document.hidden||tick(true));tick()}
 }</script></body></html>

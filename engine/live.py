@@ -11,8 +11,9 @@ def push(run):
     try:
         import requests
         from services.board import hosted_state
+        from services.meeting import facts
         key = run.client.secret("BOARD_KEY") or "proxy-injected"
-        r = requests.post(url.rstrip("/") + "/api/push", json=hosted_state(run.client.slug), timeout=4, headers={"Authorization": f"Bearer {key}"})
+        r = requests.post(url.rstrip("/") + "/api/push", json={**hosted_state(run.client.slug), "meeting": facts(run.client)}, timeout=4, headers={"Authorization": f"Bearer {key}"})
         r.raise_for_status(); return True
     except Exception as e:
         _quiet_until = time.time() + 20      # do not slow the run down while the board is unreachable

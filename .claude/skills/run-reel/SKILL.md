@@ -10,6 +10,8 @@ You are the orchestrator. You manage; the agents do the work. Work on one client
 2. `python -m engine status --client NAME`. If today's run is unfinished, resume from the step it shows. Otherwise `python -m engine new-run --client NAME --name "short name"`.
 3. If `context/` or `brand/` is still blank, stop and use `new-client`. If the folder has an `onboarding.json`, run `python -m services.onboarding pull --client NAME` first, so new answers count. If Instagram is not connected, mark `strategist` skipped with that reason.
 
+4. `python -m services.meeting notes --client NAME`: what was asked for in the meeting room, into `context/meeting-notes.md`. Weigh it like any wish.
+
 ## Run
 Start each agent below with the Agent tool, in this order, one after another. Tell it only: client, run id, its job, and any fix notes. The strategist's `page-plan.json` is input for the researcher, validator, script-writer and motion: tell them to read it. Check that its output file exists before going on.
 

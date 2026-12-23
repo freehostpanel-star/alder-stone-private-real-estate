@@ -29,6 +29,7 @@ Every client starts in **test mode**: approving posts nothing. When a test reel 
 - Each client has its own keys, data and approval chat. Client folders are never committed.
 
 ## Good to know
+- **Meeting room:** the Meeting button on the online board opens a voice talk with the agents you pick. Set it up once with `python -m services.meeting setup` (needs ElevenLabs). It speaks inside the board; for Google Meet, share the board's tab with sound. Google has no way to let an AI join and speak in Meet.
 - The voice is ElevenLabs when its key is set, otherwise Microsoft's free voice. Pick the person with `voice_id` in the client's `settings.json`.
 - Competitor lookup on Instagram needs a Facebook-login token and only sees public professional accounts.
 - Tests: `python -m pytest -q`
