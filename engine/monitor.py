@@ -21,8 +21,9 @@ def inspect(run, sid):
         return read_json(run.path(name))
     st = run.data["steps"]; s = st[sid]; out = dict((i, f) for i, _, f in STEPS)[sid]
     if s["status"] == "skipped": return True, f"skipped: {s.get('note') or 'no reason given'}"
+    if sid == "approval": return True, s.get("note") or "decided"
     if s["status"] == "failed": return False, "sent back to be fixed" if sid == "reviewer" else f"stopped: {s.get('note') or 'no reason given'}"
-    if sid in ("approval", "publisher", "analyst"): return True, s.get("note") or "done"
+    if sid in ("publisher", "analyst"): return True, s.get("note") or "done"
     if sid == "competitor": out = "../../research/swipe-file.csv"
     if not run.path(out).exists(): return False, f"{out.split('/')[-1]} is missing"
     if sid == "researcher":

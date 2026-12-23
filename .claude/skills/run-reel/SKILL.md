@@ -38,6 +38,9 @@ If the owner gave the topic, write it to `topics.json` with a source, skip steps
 ## Fix loop
 Review failed: run `python -m engine fix-round --client NAME --run ID`, send each issue to its owner agent, earliest step first, then rerun every step after it and review again. When no fix rounds are left, go to publisher: the open issues are sent with the video.
 
+## Approval in Telegram
+If the client has a `board_url`, the bot runs on the online board and no computer has to stay on. `python -m services.telegram_cloud send --client NAME --run ID` sends the reviewed reel, `... wait` (in the background) fetches the answer and records it through the approval gate. If it says Telegram is not connected, ask the owner to open `BOARD_URL/telegram`: never ask for the bot token in chat. Without a `board_url` the bot runs with `python -m services.telegram_bot`. Never use both for one client.
+
 ## Changes
 `inbox` shows what the owner wrote. Decide which agent owns it, then follow the fix loop. Every new version needs a new review and a new approval.
 

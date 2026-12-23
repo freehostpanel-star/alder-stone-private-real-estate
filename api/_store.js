@@ -26,4 +26,9 @@ async function save(client, text, version, resting) {
 }
 async function tries(who) { const n = (await cache().get('tries:' + who) || 0) + 1; await cache().set('tries:' + who, n, { ttl: 900 }); return n; }
 const forget = who => cache().delete('tries:' + who);
-module.exports = { ready, versions, load, save, tries, forget };
+// Small private files for Telegram approval. Always read fresh: a decision must never come from an old copy.
+const readBytes = async n => { const r = await blob.get(n, { access: 'private', useCache: false }); return r && r.stream ? Buffer.from(await new Response(r.stream).arrayBuffer()) : null; };
+const writeBytes = (n, b, type = 'application/octet-stream') => blob.put(n, b, { access: 'private', allowOverwrite: true, addRandomSuffix: false, contentType: type });
+const readJson = async n => { const b = await readBytes(n); return b ? JSON.parse(b.toString('utf8')) : null; }, writeJson = (n, o) => writeBytes(n, JSON.stringify(o), 'application/json');
+const readAll = async prefix => (await Promise.all((await blob.list({ prefix })).blobs.map(b => readJson(b.pathname)))).filter(Boolean), remove = names => blob.del(names);
+module.exports = { readBytes, writeBytes, readJson, writeJson, readAll, remove, ready, versions, load, save, tries, forget };

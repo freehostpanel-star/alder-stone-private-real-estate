@@ -127,3 +127,35 @@ def test_clients_are_isolated(make, monkeypatch):
     (b.dir / ".env").unlink(); assert b.secret("IG_ACCESS_TOKEN") == ""
     for bad in ("../acme", "A", ""):
         with pytest.raises(ValueError): type(a)(bad)
+
+
+class FakeCloud:
+    """Stands in for the online board's Telegram side."""
+    url = "https://board.example/api/telegram/"
+    def __init__(self, user="42"): self.user, self.sent, self.answer, self.video = user, [], None, b""
+    def __call__(self, path, kind=None, data=None, json=None):
+        if path.startswith("part"): self.video += data; return {}
+        if path == "send": self.sent.append(json); return {"message_id": 9}
+        d = self.answer and {"run": self.sent[-1]["run"], "token": self.sent[-1]["token"], "by": self.user, "note": "", **self.answer}
+        return {"connected": True, "bot": "b", "approver": {"user": self.user, "chat": "1", "name": "A"}, "decision": d}
+
+
+def test_cloud_approval_uses_the_same_gate(reviewed):
+    from services import telegram_cloud as tc
+    run, c = reviewed(mode="shadow"), FakeCloud(); write_json(run.path("script.json"), {**read_json(run.path("script.json"))})
+    tc.send(run, c); tc.send(run, c); assert len(c.sent) == 1 and c.video == b"video-bytes" and "TEST MODE" in c.sent[0]["text"]
+    assert tc.sync(run, c) is None
+    c.answer = {"status": "approved", "token": "old"}; assert tc.sync(run, c) is None                     # an answer for an older cut
+    c.answer = {"status": "approved"}; run.path("final.mp4").write_bytes(b"other")
+    with pytest.raises(approval.NotApproved): tc.sync(run, c)                                             # changed after it was sent
+    run.path("final.mp4").write_bytes(b"video-bytes"); assert tc.sync(run, c)["status"] == "approved"
+    assert read_json(run.path("publish.json"))["status"] == "shadow"
+
+
+def test_cloud_cannot_swap_the_approver(reviewed):
+    from services import telegram_cloud as tc
+    run, c = reviewed(), FakeCloud(user="999"); tc.send(run, c); c.answer = {"status": "approved"}
+    with pytest.raises(PermissionError): tc.sync(run, c)
+    assert read_json(run.path("approval.json"))["status"] == "pending"
+    new = reviewed(slug="bravo", user=""); assert tc.link(new.client, {"user": "42"}) and approval.allowed(new.client) == {"42"}
+    with pytest.raises(PermissionError): tc.link(new.client, {"user": "43"})

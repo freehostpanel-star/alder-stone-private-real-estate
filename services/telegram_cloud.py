@@ -1,0 +1,81 @@
+"""Telegram approval through the online board (api/_telegram.js), so no computer has to stay on. The bot token stays in Vercel.
+   python -m services.telegram_cloud send|sync|wait|status --client NAME [--run ID]
+send: the reviewed reel goes to the owner. sync: fetch the answer. wait: sync until there is an answer.
+Use this OR services/telegram_bot.py for a client, never both: one bot can have only one reader."""
+import argparse, hashlib, sys, time
+import requests
+from engine import approval
+from engine.config import Client, read_json, write_json
+from engine.state import Run
+from . import instagram
+
+PART = 3_500_000      # Vercel takes at most 4.5 MB at a time
+
+
+class Cloud:
+    def __init__(self, client, http=requests):
+        self.http, self.client, self.url = http, client, client.settings.get("board_url", "").rstrip("/") + "/api/telegram/"
+        if not self.url.startswith("https://"): raise SystemExit("board_url is not set in settings.json")
+
+    def __call__(self, path, kind=None, **kw):
+        r = self.http.request("GET" if path.startswith("status") else "POST", self.url + path, timeout=120, headers={"Authorization": f"Bearer {self.client.secret('BOARD_KEY', True)}", **({"Content-Type": kind} if kind else {})}, **kw)
+        d = r.json() if "json" in r.headers.get("content-type", "") else {}
+        if r.status_code >= 400: raise RuntimeError(d.get("error") or f"the board said {r.status_code}")
+        return d
+
+
+def link(client, who):
+    """The person who paired the bot becomes this client's approver. Someone else can never replace them from here."""
+    known = approval.allowed(client)
+    if who["user"] in known: return client
+    if known: raise PermissionError("the bot was paired by someone who is not in TELEGRAM_APPROVER_IDS")
+    env = client.dir / ".env"; text = env.read_text(encoding="utf-8") if env.exists() else ""
+    keep = [l for l in text.splitlines() if not l.startswith("TELEGRAM_APPROVER_IDS=")]
+    env.write_text("\n".join([*keep, f"TELEGRAM_APPROVER_IDS={who['user']}"]) + "\n", encoding="utf-8"); return Client(client.slug)
+
+
+def send(run, cloud):
+    st = cloud(f"status?client={run.client.slug}")
+    if not st["connected"]: raise RuntimeError(f"Telegram is not connected yet. The owner opens {cloud.url.split('/api/')[0]}/telegram")
+    a = read_json(run.path("approval.json"))
+    if not a or a["status"] != "pending" or a["digest"] != approval.digest(run): a = approval.request(run)      # refuses anything not reviewed
+    if a.get("message_id"): return a
+    video = run.path("final.mp4").read_bytes(); parts = [video[i:i + PART] for i in range(0, len(video), PART)]; live = run.client.settings["publish_mode"] == "live"
+    for n, b in enumerate(parts): cloud(f"part?client={run.client.slug}&n={n}", data=b, kind="application/octet-stream")
+    sp, tl = read_json(run.path("script.json")), read_json(run.path("timeline.json"))
+    text = f"{run.client.brand.get('name', run.client.slug)}: {sp['title']} ({tl['duration']:.0f}s)\n\n{approval.full_caption(run)}"
+    if a.get("open_issues"): text = "Abhi bhi baaki:\n- " + "\n- ".join(a["open_issues"][:5]) + "\n\n" + text
+    if not live: text = "TEST MODE: approve karne par bhi kuch post nahi hoga.\n\n" + text
+    r = cloud("send", json={"client": run.client.slug, "run": run.id, "token": a["token"], "digest": a["digest"], "title": sp["title"], "text": text, "live": live,
+                            "parts": len(parts), "sha256": hashlib.sha256(video).hexdigest(), "seconds": tl["duration"]})
+    a["message_id"] = r["message_id"]; write_json(run.path("approval.json"), a); return a
+
+
+def sync(run, cloud):
+    """Returns the decision, or None while the owner has not answered. The same gate as always decides if it counts."""
+    a, st = read_json(run.path("approval.json")), cloud(f"status?client={run.client.slug}"); d = st.get("decision")
+    if a and a["status"] != "pending": return a
+    if not a or not d or d["status"] == "pending" or d["run"] != run.id or d["token"] != a["token"]: return None
+    run.client = link(run.client, {"user": st["approver"]["user"]}) if st["approver"] else run.client
+    a = approval.decide(run, d["status"], d["by"], d.get("note") or "")
+    if a["status"] == "approved" and run.client.settings["publish_mode"] != "live": instagram.publish(run)      # test mode: only writes down that nothing was posted
+    return a
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["send", "sync", "wait", "status"]); ap.add_argument("--client", required=True); ap.add_argument("--run"); ap.add_argument("--minutes", type=int, default=110); a = ap.parse_args()
+    c = Client(a.client); cloud = Cloud(c)
+    if a.cmd == "status": s = cloud(f"status?client={c.slug}"); print("connected:", s["connected"], "| bot:", s["bot"], "| answer:", (s["decision"] or {}).get("status")); return 0
+    run = Run(c, a.run) if a.run else Run.latest(c)
+    if a.cmd == "send": print("sent to Telegram, message", send(run, cloud)["message_id"]); return 0
+    end = time.time() + a.minutes * 60
+    while True:
+        try: d = sync(run, cloud)
+        except requests.RequestException: d = None
+        if d or a.cmd == "sync" or time.time() > end: break
+        time.sleep(10)
+    print(f"{d['status']}" + (f": {d['note']}" if d.get("note") else "") if d else "no answer yet"); return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
