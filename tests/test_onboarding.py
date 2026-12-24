@@ -94,3 +94,17 @@ def test_meeting_facts_keep_private_things_apart(make):
     write_json(c.dir / "memory" / "page.json", {"at": "", "who": {}, "facts": {}, "best": [], "latest": []}); assert [o["do"] for o in board.state(c.slug)["page"]["optimize"]] == ["fix"]
     assert len({v for _, v, *_ in meeting.TEAM.values()}) == 14 and set(meeting.TEAM) == {s for s in run.data["steps"] if s != "approval"} | {"monitor", "inbox"}
     page = (board.ROOT / "dashboard" / "index.html").read_text(encoding="utf-8"); assert all(f"{n} ({role})" in page for n, _, _, role in meeting.TEAM.values())       # one name everywhere
+
+
+def test_a_guest_never_hears_what_the_owner_said(make):
+    from services import meeting
+    c = make("acme"); (c.dir / "memory").mkdir(exist_ok=True); (c.dir / "memory" / "learnings.md").write_text("- owner on Telegram: the video is BAD\n- Hooks with a clock held people\n", encoding="utf-8")
+    f = meeting.facts(c); assert "BAD" not in str(f["by"]) and "BAD" in f["private"] and "clock" in f["by"]["analyst"]
+
+
+def test_growth_ideas_are_not_mixed_with_decisions():
+    from services import meeting
+    row = lambda text, kind=None: {"at": "2026-01-01T", "agent": "Riya", "text": text, **({"kind": kind} if kind else {})}
+    t = meeting.as_text([row("Kam text"), row("Idea A", "idea"), row("Idea B", "idea"), row("Idea A", "chosen")]); wish, rest = t.split("## Chosen in a growth meeting"); won, ideas = rest.split("not chosen")
+    assert "Kam text" in wish and "Idea" not in wish and "Idea A" in won and "Idea B" in ideas and "Idea A" not in ideas
+    assert set(meeting.CRAFT) == set(meeting.TEAM) - {"monitor"}

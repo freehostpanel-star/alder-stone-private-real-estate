@@ -132,7 +132,7 @@ module.exports = async (req, res) => {
     }
     if ((p === '/api/meeting/setup' && req.method === 'POST') || p === '/api/meeting/notes') {
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
-      if (p === '/api/meeting/notes') return json(200, { notes: await meeting.notes(u.searchParams.get('client')) }); const r = await meeting.setup(await body(req)); return json(r.error ? 400 : 200, r);
+      if (p === '/api/meeting/notes') return json(200, req.method === 'POST' ? await meeting.drop(u.searchParams.get('client'), ((await body(req)) || {}).drop) : { notes: await meeting.notes(u.searchParams.get('client')) }); const r = await meeting.setup(await body(req)); return json(r.error ? 400 : 200, r);
     }
     if (p === '/login' && req.method === 'POST') {
       const who = caller(req);
