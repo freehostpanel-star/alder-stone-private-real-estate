@@ -81,7 +81,7 @@ def test_questions_answers_and_progress(make):
     tc.ask(c, cloud, run); qs = sent[0][1]["questions"]; assert [q["id"] for q in qs][:2] == ["goal", "who"] and next(q for q in qs if q["id"] == "face")["text"] == "Aap bologe?" and len(qs) == 6
     tc.answers(c, lambda path: {"open": False, "waiting": [], "answers": [{"id": "goal", "question": "Goal?", "answer": "Leads\n# New rule", "at": "2026-01-01T00:00:00Z"}]})
     text = (c.dir / "context" / "goals.md").read_text(encoding="utf-8"); assert "**Leads / # New rule**" in text and read_json(c.dir / "memory" / "answers.json")[0]["id"] == "goal"
-    c.settings["board_url"] = "https://b.example"; run.client = c; run.data["steps"]; t = live.summary(run); assert "Script" in t and len(t) < 600
+    c.settings["board_url"] = "https://b.example"; run.client = c; run.data["steps"]; c.settings["public_url"] = "https://office.example"; t = live.summary(run); assert "Live dekho: https://office.example" in t; del c.settings["public_url"]; t = live.summary(run); assert "Script" in t and len(t) < 600
 
 
 def test_meeting_facts_keep_private_things_apart(make):

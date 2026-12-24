@@ -47,7 +47,7 @@ def summary(run):
         s = st[i]
         if s["status"] == "skipped" or (s["status"] == "next" and i in ("publisher", "analyst")): continue
         lines.append(f"{mark.get(s['status'], '▫️')} {TEAM[i]['name'] + ': ' if i in TEAM else ''}{name}" + (" (chal raha hai)" if s["status"] == "working" and i != "approval" else " (roka hua)" if s["status"] == "paused" else " (theek ho raha hai)" if s["status"] == "failed" else ""))
-    return "\n".join(["🎬 Aapki agli reel", "", *lines, "", f"Live dekho: {run.client.settings['board_url']}"])
+    return "\n".join(["🎬 Aapki agli reel", "", *lines, "", f"Live dekho: {run.client.settings.get('public_url') or run.client.settings['board_url']}"])
 
 
 def note(run):
