@@ -52,6 +52,10 @@ def page(c):
             "goal": next((x["answer"] for x in read_json(c.dir / "memory" / "answers.json") or [] if x["id"] == "goal"), None), "audience": {k: str((plan.get("audience") or {}).get(k) or "")[:300] for k in ("who", "why", "where")} if plan.get("audience") else None, "plan": {k: re.split(r"(?<=[.!?])\s", str((plan.get("goal_plan") or {}).get(k) or ""))[0][:200].rstrip(".") for k in ("goal", "watch", "now", "next")} if plan.get("goal_plan") else None, "summary": plan.get("summary"), "optimize": [{k: str(o.get(k) or "")[:400] for k in ("do", "why", "paste")} for o in (plan.get("optimize") or []) if not o.get("private")][:5]}
 
 
+# what the owner told us stays between us: a client may be looking at the board
+PRIVATE = re.compile(r"\bthe owner\b|\(owner|owner on telegram|owner's", re.I)
+
+
 def state(slug=None):
     cs = all_clients(); c = next((x for x in cs if x.slug == slug), cs[0] if cs else None)
     if not c: return {"clients": []}
@@ -70,7 +74,7 @@ def state(slug=None):
                       "files": sorted(p.name for p in run.dir.iterdir() if p.name in {s[2] for s in STEPS} | {"timeline.json", "cues.json", "script.json"})}
         if seen: out["run"]["details"]["analyst"] = {"text": f"middle reel {statistics.median(seen):,.0f} views"}
     look = READS[(run and (out["run"]["current"] or out["run"]["next"])) or "analyst"]; f = c.dir / look
-    out["reading"] = {"file": look, "text": "\n".join(f.read_text(encoding="utf-8").splitlines()[:9]) if f.exists() else ""}
+    out["reading"] = {"file": look, "text": "\n".join([x for x in f.read_text(encoding="utf-8").splitlines() if not PRIVATE.search(x)][:9]) if f.exists() else ""}
     return out
 
 
@@ -104,7 +108,7 @@ def data_uri(path, width=None):
 
 @functools.lru_cache(32)
 def small_cover(path, mtime):
-    return data_uri(pathlib.Path(path), 150)
+    return data_uri(pathlib.Path(path), 210)
 
 
 def hosted_state(slug):
@@ -114,6 +118,7 @@ def hosted_state(slug):
     for r in d["reels"]: r["cover"] = cover(r["cover"])
     m = (d["run"] or {"details": {}})["details"].get("motion")
     if m: m["image"] = cover(m["image"])
+    if d["run"] and d["run"]["current"] == "motion" and (p := c.runs / d["run"]["id"] / "preview.jpg").exists(): d["run"]["preview"] = small_cover(str(p), p.stat().st_mtime)
     if d["logo"]: d["logo"] = data_uri(next(c.dir / c.brand[k] for k in ("logo_mark", "logo_light") if c.brand.get(k) and (c.dir / c.brand[k]).exists()))
     return d
 

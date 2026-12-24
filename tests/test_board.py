@@ -40,3 +40,10 @@ def test_board_shows_the_page_and_old_runs_still_open(make):
     run.step("strategist", "done"); assert run.data["monitor"]["checks"]["strategist"]["ok"]
     p = board.state(c.slug)["page"]; assert p["optimize"][0]["do"] == "Fix bio" and len(p["best"][0]["text"]) == 90 and "secret words" not in str(p)
     d = run.data; del d["steps"]["strategist"]; write_json(run.path("run.json"), d); assert Run(c, run.id).data["steps"]["strategist"]["status"] == "skipped"
+
+
+def test_what_the_owner_said_stays_off_the_board(make):
+    from services import board
+    c = make(); f = c.dir / board.READS["analyst"]; f.parent.mkdir(exist_ok=True)
+    f.write_text("- Short hooks work\n- owner on Telegram: this video is bad\n- Dark look (owner, today)\n- The owner has not judged it\n- Talk to one shop owner\n", encoding="utf-8")
+    assert board.state(c.slug)["reading"]["text"].splitlines() == ["- Short hooks work", "- Talk to one shop owner"]

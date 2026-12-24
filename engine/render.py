@@ -37,7 +37,8 @@ def _part(args):
                                  "-pix_fmt", "yuv420p", "-g", "60", "-threads", "1", str(out)], stdin=subprocess.PIPE)
         for f in range(first, last):
             if (f - first) % 15 == 0: pathlib.Path(f"{out}.n").write_text(str(f - first))
-            pg.evaluate(f"window.setTime({f / FPS})"); proc.stdin.write(pg.screenshot(type="jpeg", quality=97 if template == "film" else 92))
+            pg.evaluate(f"window.setTime({f / FPS})"); shot = pg.screenshot(type="jpeg", quality=97 if template == "film" else 92); proc.stdin.write(shot)
+            if not first and f % 45 == 0: pathlib.Path(out).with_name("preview.new").write_bytes(shot); pathlib.Path(out).with_name("preview.new").replace(pathlib.Path(out).with_name("preview.jpg"))   # for the live board
         proc.stdin.close(); code = proc.wait(); br.close()
     if code: raise RuntimeError("ffmpeg failed while rendering")
     return out

@@ -143,7 +143,7 @@ module.exports = async (req, res) => {
       const s = await store.load(c); if (!s) return json(200, { clients: [] });
       const t = await tg.config(), { meeting: _, ...open } = JSON.parse(s); return json(200, { ...open, clients: names, v: tag, telegram: t && t.owner ? 'on' : 'off' });
     }
-    if (['/api/meeting/open', '/api/meeting/note', '/api/meeting/end'].includes(p) && req.method === 'POST') {
+    if (['/api/meeting/open', '/api/meeting/join', '/api/meeting/note', '/api/meeting/end'].includes(p) && req.method === 'POST') {
       const c = u.searchParams.get('client') || ''; if (!Object.keys(await store.versions()).includes(c)) return json(404, { error: 'not found' });
       const r = await meeting[p.slice(13)](c, await body(req) || {}); return json(r.error ? 409 : 200, r);
     }
