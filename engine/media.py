@@ -53,6 +53,41 @@ def envelope(x, seconds):
     return [round(float(v), 3) for v in np.clip(np.convolve(rms, np.ones(3) / 3, "same"), 0, 1)]
 
 
+def film_bed(D, drop, seed=3):
+    """Original generated track for a film reel: quiet and dark first, opens on `drop` seconds. No samples, so no licence needed."""
+    rng = np.random.default_rng(seed); n = int(SR * D); dry, wet = np.zeros((n, 2)), np.zeros((n, 2))
+    beat = drop / 16; bar = 4 * beat
+
+    def add(to, sig, start, pan=0.0):
+        s = int(start * SR); e = min(n, s + len(sig))
+        if 0 <= s < n: to[s:e] += np.stack([sig[:e - s] * (1 - max(0, pan)), sig[:e - s] * (1 + min(0, pan))], 1)
+    chords = [[220.0, 261.63, 329.63, 493.88], [174.61, 220.0, 261.63, 329.63], [130.81, 196.0, 261.63, 329.63], [196.0, 246.94, 293.66, 440.0]]
+    bass = [55.0, 43.65, 65.41, 49.0]
+    for i in range(int(np.ceil(D / bar)) + 1):
+        c = chords[i % 4]; on = i * bar >= drop - .01; t = np.arange(int((bar + .8) * SR)) / SR
+        env = np.minimum(1, t / .7) * np.clip((bar + .8 - t) / .8, 0, 1)
+        for j, f in enumerate(c):                              # warm pad: soft saw, few overtones before the drop, more after
+            top = 7 if on else 3
+            for d, pan in ((.996, -.5), (1.004, .5)):
+                add(wet, .02 * env * sum(np.sin(2 * np.pi * f * d * k * t + rng.random() * 6) / k ** 1.5 for k in range(1, top + 1)), i * bar, pan)
+        if i >= 1:
+            b = np.arange(int(bar * SR)) / SR
+            add(dry, (.17 if on else .1) * np.tanh(1.6 * np.sin(2 * np.pi * bass[i % 4] * b)) * np.minimum(1, b / .02) * np.clip((bar - b) / .15, 0, 1), i * bar)
+        p = np.arange(int(1.1 * SR)) / SR
+        for k, note in enumerate((0, 2, 3, 1, 2, 3, 0, 2)):     # felt keys
+            if on or k % 4 == 0:
+                f = c[note] * 2; add(wet, (.055 if on else .04) * np.exp(-p * 5) * np.minimum(1, p / .006) * (np.sin(2 * np.pi * f * p) + .3 * np.sin(4 * np.pi * f * p) * np.exp(-p * 6)), i * bar + k * beat / 2, .35 if k % 2 else -.35)
+        if on:
+            q = np.arange(int(.45 * SR)) / SR
+            for k in range(4): add(dry, .36 * np.sin(2 * np.pi * np.cumsum(44 + 85 * np.exp(-q * 30)) / SR) * np.exp(-q * 7), i * bar + k * beat)
+            h = np.diff(rng.standard_normal(int(.06 * SR)), prepend=0) * np.exp(-np.arange(int(.06 * SR)) / SR * 70)
+            for k in range(8): add(dry, h * (.028 if k % 2 else .012), i * bar + k * beat / 2, .25)
+    m = int(1.9 * SR); r = np.stack([np.convolve(rng.standard_normal(m), np.ones(14) / 14, "same") * np.exp(-np.arange(m) / SR * 3.4) for _ in range(2)], 1); r /= np.sqrt((r ** 2).sum(0))
+    size = 1 << int(np.ceil(np.log2(n + m))); room = np.fft.irfft(np.fft.rfft(wet, size, 0) * np.fft.rfft(r, size, 0), size, 0)[:n]
+    x = dry + wet * .8 + room * .55; f = min(n, int(1.2 * SR)); x[-f:] *= np.linspace(1, 0, f)[:, None]
+    x = np.tanh(x * 1.2); return x / (np.abs(x).max() + 1e-9) * .9
+
+
 def music_bed(D, seed=11):
     """Original generated track: pads, bass, soft kick. No samples, so no licence needed."""
     rng = np.random.default_rng(seed); n = int(SR * D); L, R = np.zeros(n), np.zeros(n)

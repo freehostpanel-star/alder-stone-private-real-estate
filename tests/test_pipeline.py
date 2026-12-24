@@ -3,6 +3,7 @@ import pytest
 from conftest import SPEC
 from engine import mix, render, review, sfx, topics, voice
 from engine.config import read_json, write_json
+from engine.media import ff
 from engine.state import Run
 from services import competitors
 
@@ -129,3 +130,14 @@ def test_drawn_story_brings_its_own_sounds_and_layout_check(make):
     assert [c["sound"] for c in sfx.make_sfx(run, replan=True)] == ["shatter"] * n
     run.path("scene.js").write_text(scene(900), encoding="utf-8")
     assert len([p for p in render.make_stills(run)[1] if "outside the safe area" in p]) == n
+
+
+def test_film_reel(make):
+    """Rendered frames + film.json become a reel with captions, its own cues and its own music."""
+    run = Run.create(make(), "x"); write_json(run.path("script.json"), SPEC); voice.make_voice(run)
+    n = round(read_json(run.path("timeline.json"))["duration"] * 30); run.path("film").mkdir()
+    write_json(run.path("film.json"), {"frames": "film/f%04d.png", "drop": 2, "labels": [], "cues": [{"t": .5, "sound": "click", "move": "press"}]})
+    with pytest.raises(RuntimeError, match="0 frames"): render.make_stills(run)
+    ff("-f", "lavfi", "-i", "color=c=navy:s=108x192:r=30", "-frames:v", n, "-start_number", 0, run.path("film") / "f%04d.png")
+    _, problems = render.make_stills(run); assert problems == []
+    assert [c["sound"] for c in sfx.make_sfx(run)] == ["click"]

@@ -2,7 +2,7 @@
 import pathlib, zlib
 import numpy as np
 from .config import read_json, write_json
-from .media import SR, db, ff, fit, load, music_bed, save
+from .media import SR, db, ff, film_bed, fit, load, music_bed, save
 
 VOICE_DB, MUSIC_DB, OPEN_DB = -18.0, -36.0, -25.0   # levels: voice, music under voice, music in gaps
 
@@ -37,7 +37,8 @@ def make_mix(run):
         mu = load(p); mu = np.tile(mu, (int(np.ceil(n / len(mu))), 1))[:n]
         f = min(n, int(1.5 * SR)); mu[-f:] *= np.linspace(1, 0, f)[:, None]
     else:
-        mu = fit(music_bed(D, seed=zlib.crc32(run.id.encode()) % 1000), D)
+        drop = (read_json(run.path("film.json")) or {}).get("drop")   # a film says when its music opens up
+        mu = fit(film_bed(D, drop) if drop else music_bed(D, seed=zlib.crc32(run.id.encode()) % 1000), D)
     run.progress("music", "Lowering the music under every spoken word")
     voice, fx = fit(load(run.path("voice.wav")), D), fit(load(run.path("sfx.wav")), D); mask = speech_mask(tl, n)
     voiced = tl["voice"] != "none"

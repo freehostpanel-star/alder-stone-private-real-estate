@@ -14,6 +14,10 @@ LAYOUT_JS = """(i)=>{const out=[];const scene=document.querySelectorAll('.scene'
  return out}"""
 
 
+# soft light on black shows steps when it is squeezed: more bits, and a little grain that hides them
+FILM_X264 = ["-vf", "noise=c0s=3:c0f=t", "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-maxrate", "14M", "-bufsize", "28M"]
+
+
 def _page(p, init, template):
     exe = os.environ.get("REEL_CHROMIUM")
     br = p.chromium.launch(**({"executable_path": exe} if exe else {}))
@@ -29,11 +33,11 @@ def _part(args):
     with sync_playwright() as p:
         br, pg = _page(p, init, template)
         proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg", "-i", "-",
-                                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "6M", "-bufsize", "12M", "-profile:v", "high",
+                                 *(FILM_X264 if template == "film" else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "6M", "-bufsize", "12M"]), "-profile:v", "high",
                                  "-pix_fmt", "yuv420p", "-g", "60", "-threads", "1", str(out)], stdin=subprocess.PIPE)
         for f in range(first, last):
             if (f - first) % 15 == 0: pathlib.Path(f"{out}.n").write_text(str(f - first))
-            pg.evaluate(f"window.setTime({f / FPS})"); proc.stdin.write(pg.screenshot(type="jpeg", quality=92))
+            pg.evaluate(f"window.setTime({f / FPS})"); proc.stdin.write(pg.screenshot(type="jpeg", quality=97 if template == "film" else 92))
         proc.stdin.close(); code = proc.wait(); br.close()
     if code: raise RuntimeError("ffmpeg failed while rendering")
     return out
@@ -53,17 +57,30 @@ def own_scene(run):
     p = run.path("scene.js"); return p.read_text(encoding="utf-8") if p.exists() else ""
 
 
+def film(run):
+    """A reel can also bring a rendered film: numbered frames and film.json (see templates/film)."""
+    f = read_json(run.path("film.json"))
+    if not f: return None
+    n = len(list(run.dir.glob(f["frames"].replace("%04d", "????")))); need = int(round(read_json(run.path("timeline.json"))["duration"] * FPS))
+    if n < need: raise RuntimeError(f"the film has {n} frames, the voice needs {need}")
+    return {**f, "count": n, "base": run.dir.resolve().as_uri() + "/"}
+
+
+def template(run):
+    return "film" if run.path("film.json").exists() else "story" if own_scene(run) else run.client.settings.get("template", "reel")
+
+
 def _init(run):
     tl = add_images(run, read_json(run.path("timeline.json")))
     env = envelope(load(run.path("voice.wav")), tl["duration"])
     js = lambda v: json.dumps(v, ensure_ascii=False)
-    return tl, f"window.BRAND={js(run.client.brand_for_render())};window.TIMELINE={js(tl)};window.ENVELOPE={js(env)};" + (f"window.SCENE_JS={js(own_scene(run))};" if own_scene(run) else "")
+    return tl, f"window.BRAND={js(run.client.brand_for_render())};window.TIMELINE={js(tl)};window.ENVELOPE={js(env)};" + (f"window.SCENE_JS={js(own_scene(run))};" if own_scene(run) else "") + (f"window.FILM={js(film(run))};" if film(run) else "")
 
 
 def make_stills(run):
     """One still per scene plus a layout report. Always look at these before the full render."""
     from playwright.sync_api import sync_playwright
-    tl, init = _init(run); tpl = "story" if own_scene(run) else run.client.settings.get("template", "reel"); d = run.path("stills"); d.mkdir(exist_ok=True)
+    tl, init = _init(run); tpl = template(run); d = run.path("stills"); d.mkdir(exist_ok=True)
     for old in d.glob("*.jpg"): old.unlink()
     problems, files = [], []
     with sync_playwright() as p:
@@ -72,7 +89,7 @@ def make_stills(run):
             pg.evaluate(f"window.setTime({max(sc['start'], sc['end'] - .25)})")
             problems += [f"scene {i+1}: {x}" for x in pg.evaluate(LAYOUT_JS, i)]
             f = d / f"scene{i+1}.jpg"; pg.screenshot(path=str(f), type="jpeg", quality=85); files.append(f)
-        if own_scene(run): write_json(run.path("moves.json"), pg.evaluate("window.CUES"))
+        if tpl in ("story", "film"): write_json(run.path("moves.json"), pg.evaluate("window.CUES"))
         for l in tl["lines"]:
             pg.evaluate(f"window.setTime({(l['start'] + l['end']) / 2})")
             b = pg.evaluate("(()=>{const r=document.getElementById('capIn').getBoundingClientRect();return [r.left,r.right,r.bottom]})()")
@@ -85,7 +102,7 @@ def make_stills(run):
 
 def make_video(run):
     run.progress("motion", "Building the scenes and checking that no text is cut off"); files, problems = make_stills(run)
-    tl, init = _init(run); tpl = "story" if own_scene(run) else run.client.settings.get("template", "reel"); total = int(round(tl["duration"] * FPS))
+    tl, init = _init(run); tpl = template(run); total = int(round(tl["duration"] * FPS))
     n = max(1, min(4, (os.cpu_count() or 2))); cuts = [round(total * i / n) for i in range(n + 1)]
     parts = [run.path(f"part{i}.mp4") for i in range(n)]
     with cf.ProcessPoolExecutor(n, mp_context=mp.get_context("spawn")) as ex:
