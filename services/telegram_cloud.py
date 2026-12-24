@@ -48,6 +48,7 @@ def send(run, cloud, at=None):
     if a.get("message_id"): return a
     video = run.path("final.mp4").read_bytes(); parts = [video[i:i + PART] for i in range(0, len(video), PART)]; live = run.client.settings["publish_mode"] == "live"
     when = datetime.strptime(at, "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo(run.client.settings.get("timezone", "Asia/Kolkata"))) if at and live else None
+    if len(video) > 49_000_000: raise ValueError(f"the video is {len(video) / 1e6:.0f} MB, Telegram takes at most 50")
     if when and when.timestamp() <= time.time(): raise ValueError("the posting time has already passed")
     for n, b in enumerate(parts): cloud(f"part?client={run.client.slug}&n={n}", data=b, kind="application/octet-stream")
     sp, tl = read_json(run.path("script.json")), read_json(run.path("timeline.json"))

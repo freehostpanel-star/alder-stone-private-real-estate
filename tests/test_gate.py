@@ -181,3 +181,12 @@ def test_cloud_post_for_a_later_time(reviewed):
     c.answer = {"status": "approved", "post": None}; a = tc.sync(run, c); assert a["status"] == "approved" and not tc.finished(run, a) and not run.path("publish.json").exists()
     c.answer = {"status": "rejected"}; a = tc.sync(run, c); assert tc.finished(run, a) and run.data["steps"]["publisher"]["status"] == "failed" and not run.path("publish.json").exists()      # stopped before its time
     run, c = reviewed(slug="bravo", mode="shadow"), FakeCloud(); tc.send(run, c, soon.strftime(day)); assert "post_at" not in c.sent[0] and "TEST MODE" in c.sent[0]["text"]
+
+
+def test_a_video_too_big_for_telegram_is_never_sent(reviewed):
+    from engine import approval as ap, render
+    from services import telegram_cloud as tc
+    assert int(render.film_x264(42)[render.film_x264(42).index("-maxrate") + 1][:-1]) * 42 / 8 < 45_000
+    run, c = reviewed(), FakeCloud(); run.path("final.mp4").write_bytes(b"0" * 49_000_001); r = read_json(run.path("review.json")); write_json(run.path("review.json"), {**r, "digest": ap.digest(run)})
+    with pytest.raises(ValueError, match="MB"): tc.send(run, c)
+    assert not c.sent

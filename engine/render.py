@@ -16,7 +16,10 @@ LAYOUT_JS = """(i)=>{const out=[];const scene=document.querySelectorAll('.scene'
 
 
 # soft light on black shows steps when it is squeezed: more bits, and a little grain that hides them
-FILM_X264 = ["-vf", "noise=c0s=3:c0f=t", "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-maxrate", "14M", "-bufsize", "28M"]
+def film_x264(seconds):
+    """As good as possible, but the whole file stays near 45 MB: Telegram's bots refuse anything over 50."""
+    rate = int(min(14_000, 320_000 / max(1, seconds)))
+    return ["-vf", "noise=c0s=2:c0f=t", "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-maxrate", f"{rate}k", "-bufsize", f"{rate}k"]
 
 
 def _page(p, init, template):
@@ -29,12 +32,12 @@ def _page(p, init, template):
 
 
 def _part(args):
-    init, template, first, last, out, small = args
+    init, template, first, last, out, small, seconds = args
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         br, pg = _page(p, init, template)
         proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg", "-i", "-",
-                                 *(FILM_X264 if template == "film" else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "6M", "-bufsize", "12M"]), "-profile:v", "high",
+                                 *(film_x264(seconds) if template == "film" else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "6M", "-bufsize", "12M"]), "-profile:v", "high",
                                  "-pix_fmt", "yuv420p", "-g", "60", "-threads", "1", str(out), *shrink(first), str(pathlib.Path(small) / "%04d.jpg")], stdin=subprocess.PIPE)
         for f in range(first, last):
             if (f - first) % 15 == 0: pathlib.Path(f"{out}.n").write_text(str(f - first))
@@ -110,7 +113,7 @@ def make_video(run):
         for old in folder(run).glob("*.jpg"): old.unlink()
     parts = [run.path(f"part{i}.mp4") for i in range(n)]
     with cf.ProcessPoolExecutor(n, mp_context=mp.get_context("spawn")) as ex:
-        jobs = [ex.submit(_part, (init, tpl, cuts[i], cuts[i + 1], parts[i], str(folder(run)))) for i in range(n)]
+        jobs = [ex.submit(_part, (init, tpl, cuts[i], cuts[i + 1], parts[i], str(folder(run)), (cuts[-1] - cuts[0]) / FPS)) for i in range(n)]
         run.progress("motion", f"Drawing {total} frames of {len(tl['scenes'])} scenes", 0)
         while cf.wait(jobs, timeout=1.5, return_when=cf.FIRST_EXCEPTION).not_done and not any(j.done() and j.exception() for j in jobs):
             got = sum(int(q.read_text() or 0) for i in range(n) if (q := pathlib.Path(f"{parts[i]}.n")).exists())
