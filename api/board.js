@@ -123,6 +123,10 @@ module.exports = async (req, res) => {
       const u = await body(req); try { if (!await tg.hook(u, req.headers['x-telegram-bot-api-secret-token'], same)) return json(401, { error: 'no' }); } catch (e) { console.error('hook:', e.message); }
       return json(200, { ok: true });                                        // always 200, or Telegram repeats the same tap
     }
+    if (p === '/api/due') {                                                  // posts only what the owner already approved for a time that has come
+      const h = req.headers.authorization || ''; if (!same(h, 'Bearer ' + E.key) && !(process.env.CRON_SECRET && same(h, 'Bearer ' + process.env.CRON_SECRET))) return json(401, { error: 'wrong key' });
+      return json(200, { posted: await tg.due() });
+    }
     if (p.startsWith('/api/telegram/')) {
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
       if (p === '/api/telegram/part' && req.method === 'POST') { await tg.upload(u.searchParams.get('client') || '', +u.searchParams.get('n'), await bytes(req)); return json(200, { ok: true }); }

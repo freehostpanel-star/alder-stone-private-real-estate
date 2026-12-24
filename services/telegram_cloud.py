@@ -1,10 +1,13 @@
 """Telegram approval through the online board (api/_telegram.js), so no computer has to stay on. The bot token stays in Vercel.
-   python -m services.telegram_cloud send|sync|wait|status|tell|ask|answers|rehearse --client NAME [--run ID]
+   python -m services.telegram_cloud send|sync|wait|status|tell|ask|answers|rehearse|due --client NAME [--run ID]
+send --at "2026-12-25 13:00" (the client's own time): the yes counts now, the board posts at that time. due: post what was approved for a time that has come.
 send: the reviewed reel goes to the owner. sync: fetch the answer. rehearse: Instagram checks the video, nothing is published. wait: sync until there is an answer.
 tell --text: one short update. ask: our questions plus the page agent's own, one by one with buttons. answers [--minutes N]: write what they
 answered into context/goals.md, waiting until all are answered if minutes are given.
 Use this OR services/telegram_bot.py for a client, never both: one bot can have only one reader."""
 import argparse, hashlib, sys, time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import requests
 from engine import approval
 from engine.config import ROOT, Client, read_json, write_json
@@ -37,20 +40,23 @@ def link(client, who, owner=None):
     env.write_text("\n".join([*keep, f"TELEGRAM_APPROVER_IDS={','.join(dict.fromkeys([who['user'], *([owner['user']] if owner else [])]))}"]) + "\n", encoding="utf-8"); return Client(client.slug)
 
 
-def send(run, cloud):
+def send(run, cloud, at=None):
     st = cloud(f"status?client={run.client.slug}")
     if not st["connected"]: raise RuntimeError(f"Telegram is not connected yet for {run.client.slug}. See {cloud.url.split('/api/')[0]}/clients")
     a = read_json(run.path("approval.json"))
     if not a or a["status"] != "pending" or a["digest"] != approval.digest(run): a = approval.request(run)      # refuses anything not reviewed
     if a.get("message_id"): return a
     video = run.path("final.mp4").read_bytes(); parts = [video[i:i + PART] for i in range(0, len(video), PART)]; live = run.client.settings["publish_mode"] == "live"
+    when = datetime.strptime(at, "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo(run.client.settings.get("timezone", "Asia/Kolkata"))) if at and live else None
+    if when and when.timestamp() <= time.time(): raise ValueError("the posting time has already passed")
     for n, b in enumerate(parts): cloud(f"part?client={run.client.slug}&n={n}", data=b, kind="application/octet-stream")
     sp, tl = read_json(run.path("script.json")), read_json(run.path("timeline.json"))
     text = f"{run.client.brand.get('name', run.client.slug)}: {sp['title']} ({tl['duration']:.0f}s)\n\n{approval.full_caption(run)}"
     if a.get("open_issues"): text = "Abhi bhi baaki:\n- " + "\n- ".join(a["open_issues"][:5]) + "\n\n" + text
     if not live: text = "TEST MODE: approve karne par bhi kuch post nahi hoga.\n\n" + text
+    elif when: text = f"✅ Approve dabaoge toh {when:%d %b, %I:%M %p} par apne aap post hogi.\n\n" + text
     else: text = "✅ Post karo dabate hi yeh Instagram par chali jayegi.\n\n" + text
-    r = cloud("send", json={"client": run.client.slug, "run": run.id, "token": a["token"], "digest": a["digest"], "title": sp["title"], "text": text, "caption": approval.full_caption(run), "live": live,
+    r = cloud("send", json={"client": run.client.slug, "run": run.id, "token": a["token"], "digest": a["digest"], "title": sp["title"], "text": text, "caption": approval.full_caption(run), "live": live, **({"post_at": when.isoformat()} if when else {}),
                             "parts": len(parts), "sha256": hashlib.sha256(video).hexdigest(), "seconds": tl["duration"]})
     a["message_id"] = r["message_id"]; write_json(run.path("approval.json"), a); return a
 
@@ -70,6 +76,8 @@ def sync(run, cloud):
 def posted(run, a, d):
     """With posting on, the board itself posts right after the tap. Here we only write down what really happened to exactly this video."""
     p = (d or {}).get("post") or {}
+    if a["status"] == "approved" and (d or {}).get("token") == a["token"] and d["status"] == "rejected" and run.data["steps"]["publisher"]["status"] not in ("done", "failed"):
+        run.step("publisher", "failed", "stopped by the owner before the posting time")
     if a["status"] != "approved" or (d or {}).get("token") != a["token"] or p.get("digest") != a["digest"]: return a
     old = read_json(run.path("publish.json"), {})
     if p["status"] == "published" and old.get("status") != "published":
@@ -109,10 +117,12 @@ def answers(client, cloud):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["send", "sync", "wait", "status", "tell", "ask", "answers", "rehearse"]); ap.add_argument("--client", required=True); ap.add_argument("--run"); ap.add_argument("--minutes", type=int); ap.add_argument("--text", default=""); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["send", "sync", "wait", "status", "tell", "ask", "answers", "rehearse", "due"]); ap.add_argument("--client", required=True); ap.add_argument("--run"); ap.add_argument("--minutes", type=int); ap.add_argument("--text", default=""); ap.add_argument("--at"); a = ap.parse_args()
     c = Client(a.client); cloud = Cloud(c)
     if a.cmd == "status": s = cloud(f"status?client={c.slug}"); print("connected:", s["connected"], "| bot:", s["bot"], "| answer:", (s["decision"] or {}).get("status")); return 0
     run = Run(c, a.run) if a.run else Run.latest(c); end = time.time() + (110 if a.minutes is None and a.cmd == "wait" else a.minutes or 0) * 60
+    if a.cmd == "due":
+        r = cloud.http.post(cloud.url.replace("/api/telegram/", "/api/due"), timeout=290, headers={"Authorization": f"Bearer {c.secret('BOARD_KEY', True)}"}); print(r.status_code, r.text[:400]); return 0
     if a.cmd == "rehearse": print(rehearse(run, cloud)); return 0
     if a.cmd == "tell": cloud("note", json={"client": c.slug, "text": a.text}); print("told"); return 0
     if a.cmd == "ask": print("asked:", ask(c, cloud, run, a.text)); return 0
@@ -122,7 +132,7 @@ def main():
             if not d["open"] or time.time() > end: break
             time.sleep(10)
         print("\n".join(f"{r['id']}: {r['answer']}" for r in d["answers"]) or "no answers yet"); print("not answered:", ", ".join(d["waiting"]) or "none"); return 0
-    if a.cmd == "send": print("sent to Telegram, message", send(run, cloud)["message_id"]); return 0
+    if a.cmd == "send": print("sent to Telegram, message", send(run, cloud, a.at)["message_id"]); return 0
     while True:
         try: d = sync(run, cloud)
         except requests.RequestException: d = None

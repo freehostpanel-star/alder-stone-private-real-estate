@@ -24,6 +24,7 @@ async function go(c, a, person) {
   if (!a || a.status !== 'approved' || !a.live) return { status: 'refused', why: 'not approved for posting' };
   if (!person || a.by !== String(person.user)) return { status: 'refused', why: 'the yes did not come from the right person' };
   if (!/^[0-9a-f]{64}$/.test(a.digest || '')) return { status: 'refused', why: 'no checksum' };
+  if (a.post_at && !(Date.parse(a.post_at) <= Date.now())) return { status: 'waiting', why: 'approved for a later time' };
   let L = await kv.readJson(book(c, a.digest)) || { n: 0, digest: a.digest, run: a.run }; if (['published', 'unclear'].includes(L.status)) return L;                 // unclear: only a person can look
   if (['working', 'publishing'].includes(L.status) && Date.now() - L.at < STALE) return { ...L, busy: true };
   const n = L.n + 1; if (!await kv.claim(`${dir(c)}${a.digest.slice(0, 24)}.try${n}`)) return { ...L, busy: true };                   // only one of two quick taps gets this

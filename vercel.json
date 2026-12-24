@@ -3,6 +3,7 @@
   "framework": null,
   "buildCommand": "mkdir -p public/fonts && cp engine/assets/fonts/*.ttf public/fonts/ && cp gift/insta-team.zip public/",
   "outputDirectory": "public",
+  "crons": [{ "path": "/api/due", "schedule": "0 8 * * *" }],
   "functions": { "api/board.js": { "includeFiles": "dashboard/*", "maxDuration": 300 } },
   "rewrites": [{ "source": "/(.*)", "destination": "/api/board?path=/$1" }]
 }

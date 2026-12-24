@@ -169,3 +169,15 @@ def test_cloud_post_is_written_down_only_for_this_exact_video(reviewed):
     c.answer["post"] = {"status": "published", "digest": a["digest"], "permalink": "https://instagram.com/reel/y", "media_id": "m2", "posted": "2026-01-01T00:00:00Z"}; d = tc.sync(run, c)
     assert read_json(run.path("publish.json"))["permalink"].endswith("/y") and run.data["steps"]["publisher"]["status"] == "done" and tc.finished(run, d)
     ig = FakeIG(); instagram.publish(run, ig); assert not ig.posts          # the engine never posts it a second time
+
+
+def test_cloud_post_for_a_later_time(reviewed):
+    from datetime import datetime, timedelta
+    from services import telegram_cloud as tc
+    soon, day = datetime.now() + timedelta(days=2), "%Y-%m-%d %H:%M"
+    run, c = reviewed(), FakeCloud()
+    with pytest.raises(ValueError): tc.send(run, c, "2020-01-01 10:00")
+    assert not c.sent; tc.send(run, c, soon.strftime(day)); assert c.sent[0]["post_at"].endswith("+05:30") and "apne aap post hogi" in c.sent[0]["text"]
+    c.answer = {"status": "approved", "post": None}; a = tc.sync(run, c); assert a["status"] == "approved" and not tc.finished(run, a) and not run.path("publish.json").exists()
+    c.answer = {"status": "rejected"}; a = tc.sync(run, c); assert tc.finished(run, a) and run.data["steps"]["publisher"]["status"] == "failed" and not run.path("publish.json").exists()      # stopped before its time
+    run, c = reviewed(slug="bravo", mode="shadow"), FakeCloud(); tc.send(run, c, soon.strftime(day)); assert "post_at" not in c.sent[0] and "TEST MODE" in c.sent[0]["text"]
