@@ -25,10 +25,12 @@ const TR = [['script-writer', 'Script', 'words'], ['voiceover', 'Voice', 'voice'
 const $ = i => document.getElementById(i), mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 let T, S = null, run = null, src = '', url = '', V, small, quiet = false, replay = 0, part = 1;
 
+/* the same character drawn a second time needs its own clip name */
+const face = (i, x) => T.av(i).replaceAll('id="c-', `id="${x}c-`).replaceAll('#c-', `#${x}c-`);
 function build() {
   const st = document.createElement('style'); st.textContent = css; document.head.append(st);
   $('reel').innerHTML = `<div id="phone"><div class="glass"><div class="in"><div class="empty"></div><video muted loop playsinline aria-label="The reel as far as it is made"></video><div class="live" hidden><i></i><span></span></div></div></div><div class="keys"><button data-k="play">Pause</button><button data-k="sound" hidden>Sound on</button></div></div>
-<div id="cut"><div class="who"><div id="s-av"></div><div><div class="num" id="s-n"></div><p class="soft" id="s-d"></p></div><div class="pc" id="s-p"></div></div><div id="tracks">${TR.map(([i, n]) => `<div class="track" id="k-${i}"><div class="by">${T.av(i).replaceAll('c-' + i, 'k-' + i + '-c')}<b>${n}</b><span>${T.short(i)}</span></div><div class="lane"></div></div>`).join('')}<div id="head" hidden><i></i></div></div><div id="ruler"></div><div id="ends"></div></div>`;
+<div id="cut"><div class="who"><div id="s-av"></div><div><div class="num" id="s-n"></div><p class="soft" id="s-d"></p></div><div class="pc" id="s-p"></div></div><div id="tracks">${TR.map(([i, n]) => `<div class="track" id="k-${i}"><div class="by">${face(i, 'k')}<b>${n}</b><span>${T.short(i)}</span></div><div class="lane"></div></div>`).join('')}<div id="head" hidden><i></i></div></div><div id="ruler"></div><div id="ends"></div></div>`;
   V = $('phone').querySelector('video'); small = $('shot').querySelector('video');
   $('phone').onclick = e => { const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return;
     if (k === 'play') { quiet = !V.paused; quiet ? V.pause() : V.play().catch(() => {}); }
@@ -74,10 +76,10 @@ function draw(D, tools) {
   S = full && { ...full };
   if (S && T.playing) { if (!ok('script-writer')) S = null; else { if (!ok('voiceover')) { S.voice = null; } if (!ok('motion') && st.motion.status !== 'working') { S.strip = null; S.clip = null; } if (!ok('sfx')) S.effects = null; if (!ok('music')) S.music = null; } }
   const has = !!S?.clip; $('phone').classList.toggle('has', has && !!url); $('phone').classList.toggle('busy', st?.motion.status === 'working'); if (has) load(S.clip.v); if ((!has || T.playing) && !V.muted) V.muted = true;
-  const E = $('phone').querySelector('.empty'); T.put(E, run ? `${T.av(cur && T.V[cur] ? cur : 'motion').replaceAll('id="c-', 'id="e-').replaceAll('#c-', '#e-')}<b>${T.esc(S?.hook || 'The reel will grow here')}</b><span class="soft">${S ? 'The hook is ready. The picture comes next.' : 'First the topic, then the words, then the picture.'}</span>` : '<b>No reel yet</b>');
+  const E = $('phone').querySelector('.empty'); T.put(E, run ? `${face(cur || 'motion', 'e')}<b>${T.esc(S?.hook || 'The reel will grow here')}</b><span class="soft">${S ? 'The hook is ready. The picture comes next.' : 'First the topic, then the words, then the picture.'}</span>` : '<b>No reel yet</b>');
   const L = $('phone').querySelector('.live'); L.hidden = !(has && st.motion.status === 'working'); T.text(L.lastChild, T.playing ? 'Replay' : 'Being drawn');
   const mk = cur && st[cur], on = mk?.status === 'working' && cur !== 'approval';
-  T.put($('s-av'), T.av(cur || 'monitor').replaceAll('c-', 's-')); T.text($('s-n'), !run ? 'Ready' : !cur ? 'The reel is finished' : cur === 'approval' ? 'Your turn' : T.name(cur) + (on ? '' : mk.status === 'failed' ? ' found something to fix' : mk.status === 'paused' ? ' is paused' : ' is next'));
+  T.put($('s-av'), face(cur || 'monitor', 's')); T.text($('s-n'), !run ? 'Ready' : !cur ? 'The reel is finished' : cur === 'approval' ? 'Your turn' : T.name(cur) + (on ? '' : mk.status === 'failed' ? ' found something to fix' : mk.status === 'paused' ? ' is paused' : ' is next'));
   T.text($('s-d'), !run ? 'Waiting for the first reel' : !cur ? 'Every step is done.' : cur === 'approval' ? 'Watch it once in Telegram and tap a button.' : on ? mk.doing || mk.note || T.what(cur) : T.what(cur)); T.text($('s-p'), on && mk.pct != null ? Math.round(mk.pct) + '%' : '');
   for (const [i, , k] of TR) {
     const s = st?.[i].status || 'next', w = s === 'working', h = S && (ok(i) || w && i === 'motion') ? lane(i, k, s) : '', el = $('k-' + i), t = h ? '' : w ? '' : s === 'skipped' ? 'Not in this reel' : ok(i) ? 'Done' : { 'script-writer': 'The words come here', voiceover: 'The voice comes here', motion: 'The picture comes here', sfx: 'A sound for every move', music: 'Music under the voice' }[i];
