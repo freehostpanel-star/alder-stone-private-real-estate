@@ -42,6 +42,21 @@ def details(run):
     return out
 
 
+def studio(run):
+    """The reel as it stands: words, voice, picture, effects and music on one time line. A part shows only when its agent has made it."""
+    st = run.data["steps"]; done = lambda s: st[s]["status"] in ("done", "failed"); r = lambda name: read_json(run.path(name)); sp, tl = r("script.json"), r("timeline.json")
+    if not sp or not done("script-writer"): return None
+    out = {"hook": sp["hooks"][0]}
+    if not tl or not done("voiceover"): return {**out, "words": [{"cap": l["cap"]} for s in sp["scenes"] for l in s.get("lines", [])]}
+    v = run.path("voice.wav"); out |= {"duration": tl["duration"], "words": [{k: l[k] for k in ("start", "end", "cap")} for l in tl["lines"]], "scenes": [round(s["start"], 2) for s in tl["scenes"]]}
+    if v.exists(): out["voice"] = wave_bars(str(v), v.stat().st_mtime, 140)
+    m = r("making.json") or {}
+    if m.get("sent") and st["motion"]["status"] in ("working", "done", "failed"): out |= {"clip": {"v": m["sent"], "sound": m["sound"], "spans": m["spans"]}, "strip": m.get("strip")}
+    if (c := r("cues.json")) and done("sfx"): out["effects"] = [{"t": round(q["t"], 2), "sound": q["sound"]} for q in c["cues"]]
+    if (l := r("levels.json")) and done("music"): out["music"] = l.get("music") or []
+    return out
+
+
 def page(c):
     """The connected Instagram page, as last read, with the newest plan of the page agent."""
     p = read_json(c.dir / "memory" / "page.json")
@@ -70,7 +85,7 @@ def state(slug=None):
     if run:
         d = run.data; out["synced"] = dt.datetime.fromtimestamp((run.dir / "run.json").stat().st_mtime, dt.timezone.utc).isoformat()
         cur = next((s for s in IDS if d["steps"][s]["status"] == "working"), None)
-        out["run"] = {"id": run.id, "round": d["fix_round"], "steps": d["steps"], "current": cur, "next": run.next_step(), "events": run.events(250), "details": details(run), "monitor": d.get("monitor"),
+        out["run"] = {"id": run.id, "round": d["fix_round"], "steps": d["steps"], "current": cur, "next": run.next_step(), "events": run.events(250), "details": details(run), "studio": studio(run), "monitor": d.get("monitor"),
                       "files": sorted(p.name for p in run.dir.iterdir() if p.name in {s[2] for s in STEPS} | {"timeline.json", "cues.json", "script.json"})}
         if seen: out["run"]["details"]["analyst"] = {"text": f"middle reel {statistics.median(seen):,.0f} views"}
     look = READS[(run and (out["run"]["current"] or out["run"]["next"])) or "analyst"]; f = c.dir / look
@@ -91,6 +106,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/": return self.send((ROOT / "dashboard" / "index.html").read_bytes(), "text/html; charset=utf-8")
             if u.path == "/api/state": return self.send(json.dumps(state(q.get("client")), ensure_ascii=False).encode(), "application/json")
             if u.path == "/cover": f = Run(Client(q["client"]), q["run"]).path("cover.jpg")
+            if u.path == "/studio.js": return self.send((ROOT / "dashboard" / "studio.js").read_bytes(), "text/javascript; charset=utf-8")
+            if u.path == "/api/clip": f = Run.latest(Client(q["client"])).path("making.mp4")
             if u.path == "/logo": c = Client(q["client"]); f = c.dir / (c.brand.get("logo_mark") if (c.dir / (c.brand.get("logo_mark") or "-")).is_file() else c.brand["logo_light"])
             if u.path.startswith("/fonts/"): f = next((p for p in (ROOT / "engine" / "assets" / "fonts").iterdir() if p.name == u.path[7:]), None)
             if f and f.is_file(): return self.send(f.read_bytes(), mimetypes.guess_type(f.name)[0] or "font/ttf")
@@ -118,7 +135,6 @@ def hosted_state(slug):
     for r in d["reels"]: r["cover"] = cover(r["cover"])
     m = (d["run"] or {"details": {}})["details"].get("motion")
     if m: m["image"] = cover(m["image"])
-    if d["run"] and d["run"]["current"] == "motion" and (p := c.runs / d["run"]["id"] / "preview.jpg").exists(): d["run"]["preview"] = small_cover(str(p), p.stat().st_mtime)
     if d["logo"]: d["logo"] = data_uri(next(c.dir / c.brand[k] for k in ("logo_mark", "logo_light") if c.brand.get(k) and (c.dir / c.brand[k]).exists()))
     return d
 

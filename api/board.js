@@ -32,7 +32,7 @@ module.exports = async (req, res) => {
   const u = new URL(req.url, 'http://x'), p = (u.searchParams.get('path') || u.pathname).replace(/\/+$/, '') || '/', E = env();
   const send = (code, type, out, h = {}) => {
     res.statusCode = code;
-    for (const [k, v] of Object.entries({ 'Content-Type': type + (type.startsWith('image/') ? '' : '; charset=utf-8'), 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+    for (const [k, v] of Object.entries({ 'Content-Type': type + (/^(image|video)\//.test(type) ? '' : '; charset=utf-8'), 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'", ...h })) res.setHeader(k, v);
     res.end(out);
   };
@@ -49,6 +49,13 @@ module.exports = async (req, res) => {
       const step = d.run && (d.run.current || d.run.next), before = await store.load(d.client), kept = before && JSON.parse(before).inbox; delete d.inbox; if (kept) d.inbox = kept;                    // counted here, not by the engine
       await store.save(d.client, JSON.stringify(d), Date.now() + '-' + crypto.randomBytes(3).toString('hex'), !step || ['approval', 'publisher', 'analyst'].includes(step));
       return json(200, { ok: true });
+    }
+    /* the small video of the reel being made. The newest one is enough; a finished one is also kept for good */
+    if (p === '/api/clip' && req.method === 'POST') {
+      if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
+      const c = u.searchParams.get('client') || '', b = await bytes(req);
+      if (!SLUG.test(c) || b.toString('latin1', 4, 8) !== 'ftyp') return json(400, { error: 'not a video' }); if (b.length > 1.45e6) return json(413, { error: 'too big' });
+      await store.saveClip(c, b, u.searchParams.get('keep') === '1'); return json(200, { ok: true });
     }
     /* the client's side: a private link opens the form, nothing else */
     if (p.startsWith('/join/') && p.length === 38) {
@@ -135,6 +142,8 @@ module.exports = async (req, res) => {
       return send(303, 'text/plain', '', { Location: '/', 'Set-Cookie': `board=${sign(until)}; Path=/; Max-Age=${DAYS * 86400}; HttpOnly; Secure; SameSite=Lax` });
     }
     if (!signedIn(req)) return p === '/api/state' ? json(401, { error: 'signed out' }) : send(p === '/' ? 200 : 404, 'text/html', login());
+    if (p === '/studio.js') return send(200, 'text/javascript', html('studio.js'));
+    if (p === '/api/clip') { const c = u.searchParams.get('client') || '', b = SLUG.test(c) && await store.loadClip(c); return b ? send(200, 'video/mp4', b, { 'Cache-Control': 'private, max-age=600' }) : send(404, 'text/plain', ''); }
     if (p === '/api/state') {
       const v = await store.versions();
       const names = Object.keys(v).sort(), want = u.searchParams.get('client'), c = names.includes(want) ? want : names[0];
@@ -167,7 +176,7 @@ module.exports = async (req, res) => {
     if (p === '/clients/file') { const r = await people.get(SLUG.test(u.searchParams.get('client') || '') ? u.searchParams.get('client') : '-'), f = r && await people.picture(r, u.searchParams.get('kind') || ''); return f ? send(200, f.type, f.bytes) : send(404, 'text/plain', ''); }
     if (p === '/clients/instagram') { const a = await ig.app(), c = u.searchParams.get('client') || ''; if (!a || !Object.keys(await store.versions()).includes(c)) return send(303, 'text/plain', '', { Location: '/instagram' }); return send(303, 'text/plain', '', { Location: ig.start(a, c, req.headers.host) }); }
     if (p === '/instagram') { const f = req.method === 'POST' ? await body(req) : null, error = f && await ig.saveApp(f.link, f.secret), a = await ig.app(); return send(200, 'text/html', page.instagram({ host: req.headers.host, id: a && a.id, error, saved: f && !error, handles: (await people.all()).map(r => r.answers.handle).filter(Boolean) })); }
-    if (p === '/') return send(200, 'text/html', html('index.html'), { 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://api.elevenlabs.io; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
+    if (p === '/') return send(200, 'text/html', html('index.html'), { 'Content-Security-Policy': "default-src 'self'; media-src 'self' blob:; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://api.elevenlabs.io; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
     send(404, 'text/plain', 'not found');
   } catch (e) { console.error(e.message); json(500, { error: 'The board has a problem. Try again in a minute.' }); }
 };

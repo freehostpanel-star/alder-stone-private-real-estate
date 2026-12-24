@@ -1,7 +1,7 @@
 // Runs the online board's code against a pretend database. Called by test_board.py.
 const http = require('http'), assert = require('assert'), path = require.resolve('../api/_store.js');
 const H = {}, V = {}, T = {}, F = {}; let ready = false, resting;
-require.cache[path] = { id: path, filename: path, loaded: true, exports: { claim: async n => n in F ? false : (F[n] = '1', true), ready: () => ready, versions: async () => V, load: async c => H[c], save: async (c, s, v, r) => { H[c] = s; V[c] = v; resting = r; }, tries: async w => T[w] = (T[w] || 0) + 1, forget: async w => { delete T[w]; },
+require.cache[path] = { id: path, filename: path, loaded: true, exports: { saveClip: async (c, b) => { F['clip/' + c] = b; }, loadClip: async c => F['clip/' + c] || null, claim: async n => n in F ? false : (F[n] = '1', true), ready: () => ready, versions: async () => V, load: async c => H[c], save: async (c, s, v, r) => { H[c] = s; V[c] = v; resting = r; }, tries: async w => T[w] = (T[w] || 0) + 1, forget: async w => { delete T[w]; },
   readBytes: async n => F[n] || null, writeBytes: async (n, b) => { F[n] = b; }, readJson: async n => F[n] ? JSON.parse(F[n]) : null, writeJson: async (n, o) => { F[n] = JSON.stringify(o); }, readAll: async p => Object.keys(F).filter(k => k.startsWith(p)).map(k => JSON.parse(F[k])), remove: async ns => ns.forEach(n => delete F[n]), names: async p => Object.keys(F).filter(k => k.startsWith(p)), dropBoard: async c => { delete H[c]; delete V[c]; } } };
 /* a pretend Claude: remembers what it was asked */
 const AI = { asked: [], key: 'sk-ant-' + 'k'.repeat(30), stop: 'end_turn', reply: null }, Mod = require('module'), load = Mod._load;
@@ -26,6 +26,11 @@ site.listen(0, async () => {
     assert.equal((await go('/api/state?v=' + r.v, { headers: { cookie } })).status, 204); await push(KEY, { ...d, brand: { name: 'New' }, run: { current: 'motion' } }); assert.equal(resting, false); await push(KEY, { ...d, brand: { name: 'New' }, run: { current: 'approval' } }); assert.equal(resting, true);
     assert.equal((await (await go('/api/state?v=' + r.v, { headers: { cookie } })).json()).brand.name, 'New');
     assert.match(await (await go('/', { headers: { cookie } })).text(), /Replay last run/);
+    /* the reel being made: only the engine sends the video, only someone signed in sees it */
+    const vid = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(40)]), clip = (key, b, c = 'acme') => go('/api/clip?client=' + c + '&v=1', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'video/mp4' }, body: b });
+    assert.equal((await go('/api/clip?client=acme', { headers: { cookie } })).status, 404); assert.equal((await clip('wrong', vid)).status, 401); assert.equal((await clip(KEY, Buffer.from('<html>not a video'))).status, 400); assert.equal((await clip(KEY, vid, '../x')).status, 400);
+    assert.equal((await clip(KEY, Buffer.concat([vid, Buffer.alloc(1.5e6)]))).status, 413); assert.equal((await clip(KEY, vid)).status, 200); r = await go('/api/clip?client=acme', { headers: { cookie } }); assert.equal(r.headers.get('content-type'), 'video/mp4'); assert.ok(vid.equals(Buffer.from(await r.arrayBuffer())));
+    r = await go('/api/clip?client=acme'); assert.equal(r.status, 404); assert.ok(!/ftyp/.test(await r.text())); assert.match(await (await go('/studio.js', { headers: { cookie } })).text(), /window\.Studio/); delete F['clip/acme'];
     await telegram(go, cookie, push, d);
     process.env.BOARD_PASSWORD = 'a new password'; assert.equal((await go('/api/state', { headers: { cookie } })).status, 401);  // changing it signs everyone out
     let last; for (let i = 0; i < 11; i++) last = await login('guess' + i); assert.equal(last.status, 429);

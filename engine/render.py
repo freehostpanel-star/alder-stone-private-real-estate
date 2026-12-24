@@ -1,6 +1,7 @@
 """Motion: draws the reel frame by frame in Chromium, several parts at once, and checks nothing is cut off."""
 import concurrent.futures as cf, json, multiprocessing as mp, os, pathlib, subprocess
 from .config import ROOT, read_json, write_json
+from .making import EVERY, folder, shrink
 from .media import FPS, H, W, envelope, ff, load
 
 LAYOUT_JS = """(i)=>{const out=[];const scene=document.querySelectorAll('.scene')[i];const cap=document.getElementById('cap');
@@ -28,17 +29,16 @@ def _page(p, init, template):
 
 
 def _part(args):
-    init, template, first, last, out = args
+    init, template, first, last, out, small = args
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         br, pg = _page(p, init, template)
         proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg", "-i", "-",
                                  *(FILM_X264 if template == "film" else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "6M", "-bufsize", "12M"]), "-profile:v", "high",
-                                 "-pix_fmt", "yuv420p", "-g", "60", "-threads", "1", str(out)], stdin=subprocess.PIPE)
+                                 "-pix_fmt", "yuv420p", "-g", "60", "-threads", "1", str(out), *shrink(first), str(pathlib.Path(small) / "%04d.jpg")], stdin=subprocess.PIPE)
         for f in range(first, last):
             if (f - first) % 15 == 0: pathlib.Path(f"{out}.n").write_text(str(f - first))
-            pg.evaluate(f"window.setTime({f / FPS})"); shot = pg.screenshot(type="jpeg", quality=97 if template == "film" else 92); proc.stdin.write(shot)
-            if not first and f % 45 == 0: pathlib.Path(out).with_name("preview.new").write_bytes(shot); pathlib.Path(out).with_name("preview.new").replace(pathlib.Path(out).with_name("preview.jpg"))   # for the live board
+            pg.evaluate(f"window.setTime({f / FPS})"); proc.stdin.write(pg.screenshot(type="jpeg", quality=97 if template == "film" else 92))
         proc.stdin.close(); code = proc.wait(); br.close()
     if code: raise RuntimeError("ffmpeg failed while rendering")
     return out
@@ -104,10 +104,13 @@ def make_stills(run):
 def make_video(run):
     run.progress("motion", "Building the scenes and checking that no text is cut off"); files, problems = make_stills(run)
     tl, init = _init(run); tpl = template(run); total = int(round(tl["duration"] * FPS))
-    n = max(1, min(4, (os.cpu_count() or 2))); cuts = [round(total * i / n) for i in range(n + 1)]
+    n = max(1, min(4, (os.cpu_count() or 2))); cuts = [*(round(total * i / n / EVERY) * EVERY for i in range(n)), total]
+    folder(run).mkdir(exist_ok=True)
+    if tpl != "film":                                   # a film was already watched while it was drawn: its frames now get their captions
+        for old in folder(run).glob("*.jpg"): old.unlink()
     parts = [run.path(f"part{i}.mp4") for i in range(n)]
     with cf.ProcessPoolExecutor(n, mp_context=mp.get_context("spawn")) as ex:
-        jobs = [ex.submit(_part, (init, tpl, cuts[i], cuts[i + 1], parts[i])) for i in range(n)]
+        jobs = [ex.submit(_part, (init, tpl, cuts[i], cuts[i + 1], parts[i], str(folder(run)))) for i in range(n)]
         run.progress("motion", f"Drawing {total} frames of {len(tl['scenes'])} scenes", 0)
         while cf.wait(jobs, timeout=1.5, return_when=cf.FIRST_EXCEPTION).not_done and not any(j.done() and j.exception() for j in jobs):
             got = sum(int(q.read_text() or 0) for i in range(n) if (q := pathlib.Path(f"{parts[i]}.n")).exists())

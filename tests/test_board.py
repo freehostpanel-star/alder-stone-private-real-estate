@@ -47,3 +47,19 @@ def test_what_the_owner_said_stays_off_the_board(make):
     c = make(); f = c.dir / board.READS["analyst"]; f.parent.mkdir(exist_ok=True)
     f.write_text("- Short hooks work\n- owner on Telegram: this video is bad\n- Dark look (owner, today)\n- The owner has not judged it\n- Talk to one shop owner\n", encoding="utf-8")
     assert board.state(c.slug)["reading"]["text"].splitlines() == ["- Short hooks work", "- Talk to one shop owner"]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_the_reel_grows_on_the_board(make):
+    from engine import making
+    from services import board
+    run = Run.create(make()); words = {"start": .1, "end": 3.8, "cap": "Ek line", "tts": "x"}
+    write_json(run.path("script.json"), {"hooks": ["Ek hook"], "scenes": [{"lines": [words]}]}); assert board.studio(run) is None
+    run.step("script-writer", "done"); assert board.studio(run)["words"] == [{"cap": "Ek line"}]
+    write_json(run.path("timeline.json"), {"duration": 4.0, "lines": [words], "scenes": [{"start": 0, "end": 4}]}); run.step("voiceover", "done"); run.step("motion", "working")
+    f = making.folder(run); f.mkdir(); subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=360x640:r=10:d=4", "-start_number", "0", str(f / "%04d.jpg")], check=True)
+    for n in range(12, 20): (f / f"{n:04d}.jpg").unlink()                       # two parts are drawn at once: a gap in between
+    m = making.refresh(run); assert m["spans"] == [[0.0, 1.2], [2.0, 4.0]] and not m["sound"] and 0 < run.path("making.mp4").stat().st_size < 1.4e6
+    assert len(m["strip"]["cells"]) < m["strip"]["of"] and "clip" not in board.studio(run)          # shown only once the board really has it
+    write_json(run.path("making.json"), {**m, "sent": m["v"]}); s = board.studio(run); assert s["clip"]["v"] == m["v"] and "effects" not in s and "music" not in s
+    assert making.refresh(run)["v"] == m["v"]                                                       # nothing new drawn, nothing new sent

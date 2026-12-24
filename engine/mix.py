@@ -51,7 +51,8 @@ def make_mix(run):
     save(run.path("premix.wav"), x / max(1, np.abs(x).max() / .98))
     ff("-i", run.path("premix.wav"), "-af", "alimiter=limit=0.7:attack=3:release=60:level=disabled,loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", SR, run.path("mix.wav"))
     run.path("premix.wav").unlink()
-    write_json(run.path("levels.json"), {"voice_over_bed_db": None if margin is None else round(margin, 1)})
+    k = n // 140; loud = np.sqrt((mu[:k * 140].mean(1).reshape(140, k) ** 2).mean(1))          # how loud the music really is, for the live board
+    write_json(run.path("levels.json"), {"voice_over_bed_db": None if margin is None else round(margin, 1), "music": [round(float(v), 2) for v in loud / (loud.max() or 1)]})
     ff("-i", run.path("reel.mp4"), "-i", run.path("mix.wav"), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac",
        "-b:a", "192k", "-t", D, "-movflags", "+faststart", run.path("final.mp4"))
     return margin

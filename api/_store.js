@@ -24,6 +24,9 @@ async function save(client, text, version, resting) {
   await blob.put(file(client), text, { access: 'private', allowOverwrite: true, addRandomSuffix: false, contentType: 'application/json' });
   await cache().set('saved:' + client, Date.now(), { ttl: TTL });
 }
+/* the small video of the reel being made: the cache is enough while it grows, the lasting copy is written when it is whole */
+async function saveClip(client, bytes, keep) { await cache().set('clip:' + client, bytes.toString('base64'), { ttl: TTL }); if (keep) await blob.put(`clips/${client}.mp4`, bytes, { access: 'private', allowOverwrite: true, addRandomSuffix: false, contentType: 'video/mp4' }); }
+async function loadClip(client) { const s = await cache().get('clip:' + client); return s ? Buffer.from(s, 'base64') : readBytes(`clips/${client}.mp4`); }
 async function tries(who) { const n = (await cache().get('tries:' + who) || 0) + 1; await cache().set('tries:' + who, n, { ttl: 900 }); return n; }
 const forget = who => cache().delete('tries:' + who);
 // Small private files for Telegram approval. Always read fresh: a decision must never come from an old copy.
@@ -33,5 +36,5 @@ const readJson = async n => { const b = await readBytes(n); return b ? JSON.pars
 // true only for the first caller of this name, also when two ask at the same moment
 const claim = async n => { try { await blob.put(n, String(Date.now()), { access: 'private', allowOverwrite: false, addRandomSuffix: false, contentType: 'text/plain' }); return true; } catch (e) { if (/exist/i.test(e.message)) return false; throw e; } };
 const readAll = async prefix => (await Promise.all((await blob.list({ prefix })).blobs.map(b => readJson(b.pathname)))).filter(Boolean), remove = names => blob.del(names), names = async prefix => (await blob.list({ prefix })).blobs.map(b => b.pathname);
-async function dropBoard(client) { const all = { ...await versions() }; delete all[client]; await blob.del([file(client)]); await cache().delete('state:' + client); await cache().set('versions', all, { ttl: TTL }); }
-module.exports = { claim, readBytes, writeBytes, readJson, writeJson, readAll, remove, names, dropBoard, ready, versions, load, save, tries, forget };
+async function dropBoard(client) { const all = { ...await versions() }; delete all[client]; await blob.del([file(client), `clips/${client}.mp4`]); await cache().delete('state:' + client); await cache().delete('clip:' + client); await cache().set('versions', all, { ttl: TTL }); }
+module.exports = { claim, saveClip, loadClip, readBytes, writeBytes, readJson, writeJson, readAll, remove, names, dropBoard, ready, versions, load, save, tries, forget };

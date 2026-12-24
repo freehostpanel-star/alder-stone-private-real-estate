@@ -1,5 +1,7 @@
 """Sends the run to the online board the moment something changes. Only for watching: a failure here never stops a reel."""
 import sys, time
+from . import making
+from .config import write_json
 
 _quiet_until = 0
 
@@ -13,11 +15,24 @@ def push(run):
         from services.board import hosted_state
         from services.meeting import facts
         key = run.client.secret("BOARD_KEY") or "proxy-injected"
-        r = requests.post(url.rstrip("/") + "/api/push", json={**hosted_state(run.client.slug), "meeting": facts(run.client)}, timeout=4, headers={"Authorization": f"Bearer {key}"})
+        url, head = url.rstrip("/"), {"Authorization": f"Bearer {key}"}; clip(run, url, head)
+        r = requests.post(url + "/api/push", json={**hosted_state(run.client.slug), "meeting": facts(run.client)}, timeout=4, headers=head)
         r.raise_for_status(); return True
     except Exception as e:
         _quiet_until = time.time() + 20      # do not slow the run down while the board is unreachable
         print("board not updated:", type(e).__name__, file=sys.stderr); return False
+
+
+def clip(run, url, head):
+    """The growing video of the reel goes ahead of the news about it."""
+    if not run.path("timeline.json").exists() or run.data["steps"]["voiceover"]["status"] != "done": return
+    import requests
+    try:
+        m = making.refresh(run)
+        if not m.get("v") or m.get("sent") == m["v"]: return
+        requests.post(url + "/api/clip", params={"client": run.client.slug, "v": m["v"], "keep": int(not m["src"].startswith("frames"))}, data=run.path("making.mp4").read_bytes(), timeout=12, headers={**head, "Content-Type": "video/mp4"}).raise_for_status()
+        write_json(run.path("making.json"), {**m, "sent": m["v"]})
+    except Exception as e: print("video for the board not sent:", type(e).__name__, file=sys.stderr)
 
 
 WORK = {"strategist": "Page ki study", "researcher": "Research", "competitor": "Doosron ki viral reels", "validator": "Topic chunna", "script-writer": "Script", "voiceover": "Awaaz", "motion": "Video", "sfx": "Sound effects",

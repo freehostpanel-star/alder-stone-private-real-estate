@@ -16,4 +16,4 @@ Then:
 
 1. Run `python -m engine stills --client NAME --run ID`, then open EVERY image in `stills/`. Look for cut or overlapping text, a headline with one lonely word on a line, empty scenes, weak hook.
 2. Fix in `scene.js` if there is one, otherwise in `script.json`: shorten text, move the `|` line break, change `size` on a title, pick a better scene kind. Never change `tts` or `cap`: that breaks the voice timing. Repeat until every still is good and the layout report is clean.
-3. Run `python -m engine video --client NAME --run ID`.
+3. Run `python -m engine video --client NAME --run ID`. People watch the reel grow on the live board while it runs. When another program draws the picture (a 3D film), run `python -m engine film --client NAME --run ID --frames 'PATH/f????.png' --total N` next to it: it shows the new frames and the real count.

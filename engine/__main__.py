@@ -1,6 +1,6 @@
 """python -m engine <command> --client NAME [--run ID]     (no --run = the newest run)"""
 import argparse, json, shutil, sys
-from . import approval, mix, monitor, render, review, sfx, topics, voice
+from . import approval, making, mix, monitor, render, review, sfx, topics, voice
 from .config import Client, SLUG, all_clients, clients_dir, read_json
 from .state import IDS, Run
 
@@ -22,6 +22,7 @@ def main(argv=None):
     cmd("monitor", "check every finished step again")
     cmd("pick-topic", "rank topics.json, write next-reel.md"); cmd("check-script", "check script.json before recording")
     cmd("voice", "record the voiceover"); cmd("stills", "one still per scene + layout check"); cmd("video", "render the reel")
+    p = cmd("film", "show a film another program is drawing on the live board, until all frames are there"); p.add_argument("--frames", required=True, help="like /path/f????.png"); p.add_argument("--total", type=int, required=True)
     p = cmd("sfx", "place sound effects"); p.add_argument("--replan", action="store_true")
     cmd("mix", "add music, join sound and picture")
     p = cmd("review", "machine checks + the reviewer's verdict"); p.add_argument("verdict", choices=["pass", "fail"]); p.add_argument("--issue", action="append", default=[])
@@ -64,6 +65,7 @@ def main(argv=None):
         return 0 if not seen or seen[0] or a.status != "done" else 1
     elif a.cmd == "monitor":
         rows = monitor.report(run); print("\n".join(f"{'ok     ' if ok else 'PROBLEM'} {i}: {t}" for i, ok, t in rows) or "nothing finished yet"); return 0 if all(x[1] for x in rows) else 1
+    elif a.cmd == "film": making.watch_film(run, a.frames, a.total)
     elif a.cmd == "say": run.progress(a.id, a.text)
     elif a.cmd == "pick-topic":
         b, rows = auto("validator", lambda: topics.pick(run), lambda r: f"picked: {r[0]['topic']}")
