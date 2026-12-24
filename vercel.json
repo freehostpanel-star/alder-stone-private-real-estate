@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "mkdir -p public/fonts && cp engine/assets/fonts/*.ttf public/fonts/",
+  "buildCommand": "mkdir -p public/fonts && cp engine/assets/fonts/*.ttf public/fonts/ && cp gift/insta-team.zip public/",
   "outputDirectory": "public",
   "functions": { "api/board.js": { "includeFiles": "dashboard/*", "maxDuration": 300 } },
   "rewrites": [{ "source": "/(.*)", "destination": "/api/board?path=/$1" }]

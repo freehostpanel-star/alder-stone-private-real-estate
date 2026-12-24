@@ -2,7 +2,7 @@
 // The bot token is typed by the owner on /telegram, stored encrypted, and never sent back to anyone. The engine sends a reviewed
 // reel here and later asks what was decided. An onboarded client has their own approver: the owner looks first, then the client decides.
 // The engine checks the decision again itself (approval.py). When posting is on, the last yes also starts _post.js, which has its own locks.
-const crypto = require('crypto'), kv = require('./_store.js'), talk = require('./_talk.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), { waitUntil } = require('@vercel/functions');
+const crypto = require('crypto'), kv = require('./_store.js'), talk = require('./_talk.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), gift = require('./_gift.js'), { waitUntil } = require('@vercel/functions');
 const { hex, vault } = require('./_vault.js'), V = vault('telegram'), { seal, open } = V, hookKey = c => V.sign(c.enc);
 const CONFIG = 'telegram/config.json', ask = c => `telegram/ask-${c}.json`, whoFile = c => `telegram/who-${c}.json`, pairFile = c => `telegram/pair-${c}.json`, who = c => kv.readJson(whoFile(c)), part = (c, n) => `telegram/part-${c}-${n}`;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/, KEYS = (t, live) => ({ inline_keyboard: [[{ text: live ? '✅ Post karo' : '✅ Approve', callback_data: 'ok:' + t }, { text: '✏️ Change', callback_data: 'ch:' + t }, { text: '❌ Reject', callback_data: 'no:' + t }]] });
@@ -61,7 +61,7 @@ async function hook(u, secret, same) {
   const from = q ? q.from.id : m && m.from && m.from.id, chat = q ? q.message && q.message.chat.id : m && m.chat.id;
   const mine = p => p && p.user === from && p.chat === chat, people = c.owner ? [c.owner, ...await kv.readAll('telegram/who-')] : [];
   if (!people.some(mine)) { if (q) await tg('answerCallbackQuery', { callback_query_id: q.id, text: 'Sirf owner approve kar sakta hai.', show_alert: true }); return true; }
-  if (q && (await talk.tap(tg, q, from, chat) || await inbox.tap(tg, q, from, chat))) return true;
+  if (q && (await talk.tap(tg, q, from, chat) || await inbox.tap(tg, q, from, chat) || await gift.tap(tg, q, from, chat))) return true;
   const asks = (await kv.readAll('telegram/ask-')).filter(a => (a.user || c.owner.user) === from);
   if (q) {
     const [act, token] = String(q.data || '').split(':'), a = asks.find(x => x.token === token && (x.message_id === q.message.message_id || act === 'po' && x.again === q.message.message_id)), say = t => tg('answerCallbackQuery', { callback_query_id: q.id, text: t, show_alert: true });
@@ -148,7 +148,7 @@ async function speak(what, d) {
   return talk[what]((m, x) => call(open(c.enc), m, x), to, d);
 }
 async function mail(what, d) {
-  const to = await decider(d.client), c = await config(); return to ? inbox[what]((m, x) => call(open(c.enc), m, x), to, d) : { code: 409, error: 'Telegram is not connected yet' };
+  const to = await decider(d.client), c = await config(); return to ? (what === 'propose' ? gift : inbox)[what]((m, x) => call(open(c.enc), m, x), to, d) : { code: 409, error: 'Telegram is not connected yet' };
 }
 async function status(client) {
   const ok = SLUG.test(client || ''), [c, a, w, theirs] = await Promise.all([config(), ok ? kv.readJson(ask(client)) : null, ok ? who(client) : null, ok ? kv.readJson(`clients/${client}.json`) : null]);

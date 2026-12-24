@@ -1,6 +1,7 @@
 // The online board. One password-protected page; the engine posts the run here and the page reads it every second or two.
 // Needs: BOARD_PASSWORD (to watch), BOARD_KEY (for the engine to send), and a private Blob store connected in Vercel.
-const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), meeting = require('./_meeting.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
+const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), meeting = require('./_meeting.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), gift = require('./_gift.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
+const { waitUntil } = require('@vercel/functions');
 const KEEP = { 'Cache-Control': 'private, max-age=604800' }, DAYS = 30, MAX = 700000, SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const env = () => ({ pass: process.env.BOARD_PASSWORD || '', key: process.env.BOARD_KEY || '' });
 const hash = s => crypto.createHash('sha256').update(String(s)).digest(), same = (a, b) => crypto.timingSafeEqual(hash(a), hash(b));
@@ -106,6 +107,18 @@ module.exports = async (req, res) => {
       if (req.method === 'POST') { const b = await body(req), r = b.read ? await mind.read(slug, true) : b.rival ? await mind.rival(slug, b.rival) : b.audio ? await mind.audio(slug, b.audio, b.search) : await mind.keep(slug, b.mind); return json(r.error ? 409 : 200, r); }
       const d = await mind.get(slug); return d ? json(200, d) : json(404, { error: 'not read yet' });
     }
+    if (p === '/team') return send(200, 'text/html', html('gift.html'), { 'Cache-Control': 'public, max-age=300' });       // the free skill: open to everybody, holds nothing private
+    if (p === '/instagram/hook') {
+      if (req.method !== 'POST') { const word = gift.greet(u.searchParams, same); return word === null ? send(403, 'text/plain', '') : send(200, 'text/plain', word); }
+      const raw = await bytes(req); if (!await ig.signed(raw, req.headers['x-hub-signature-256'], same)) return json(401, { error: 'not signed by Meta', read: raw.length });
+      waitUntil(gift.round(tg.tell)); return json(200, { ok: true });
+    }
+    if (p.startsWith('/api/gift/') && req.method === 'POST') {
+      if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
+      const d = await body(req) || {}, what = p.slice(10); if (what === 'listen') { const r = await gift.listen(req.headers.host); return json(r.error ? 409 : 200, r); } if (what === 'round') return json(200, await gift.round(tg.tell, 0));
+      if (!SLUG.test(d.client || '')) return json(400, { error: 'bad request' }); if (what === 'status') return json(200, await gift.status(d.client));
+      if (what === 'propose') { const { code, ...r } = await tg.mail('propose', d); return json(code, r); } return json(404, { error: 'not found' });
+    }
     if (p === '/api/telegram/hook' && req.method === 'POST') {
       const u = await body(req); try { if (!await tg.hook(u, req.headers['x-telegram-bot-api-secret-token'], same)) return json(401, { error: 'no' }); } catch (e) { console.error('hook:', e.message); }
       return json(200, { ok: true });                                        // always 200, or Telegram repeats the same tap
@@ -145,6 +158,7 @@ module.exports = async (req, res) => {
     if (p === '/studio.js') return send(200, 'text/javascript', html('studio.js'));
     if (p === '/api/clip') { const c = u.searchParams.get('client') || '', b = SLUG.test(c) && await store.loadClip(c); return b ? send(200, 'video/mp4', b, { 'Cache-Control': 'private, max-age=600' }) : send(404, 'text/plain', ''); }
     if (p === '/api/state') {
+      waitUntil(gift.round(tg.tell, 3e5).catch(e => console.error('gift:', e.message)));        // an open board also looks, in case Meta does not knock
       const v = await store.versions();
       const names = Object.keys(v).sort(), want = u.searchParams.get('client'), c = names.includes(want) ? want : names[0];
       if (!c) return json(200, { clients: [] });

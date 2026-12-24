@@ -75,7 +75,7 @@ async function telegram(go, cookie, push, d) {
   await talking({ api, hook, msg, last, sent, id: () => n });
   await meetings({ go, cookie, push, d, last });
   await onboarding({ go, cookie, push, api, hook, msg, last, sent, video, sha256, steps, id: () => n });
-  await posting({ go, cookie, push, api, hook, msg, last, sent, id: () => n }); await mailbox({ go, cookie, push, hook, msg, last, sent, id: () => n });
+  await posting({ go, cookie, push, api, hook, msg, last, sent, id: () => n }); await mailbox({ go, cookie, push, hook, msg, last, sent, id: () => n }); await gifts({ go, cookie, hook, last, sent, id: () => n });
   await page({ action: 'off' }); assert.equal((await (await api('status?client=acme')).json()).connected, false); global.fetch = real;
 }
 
@@ -167,6 +167,24 @@ async function mailbox({ go, cookie, push, hook, msg, last, sent, id }) {
   IGS.fail = '/messages'; await press('kiran', 'y'); assert.match(last('answerCallbackQuery').text, /not today/); IGS.fail = null; await Promise.all([press('kiran', 'y'), press('kiran', 'y')]); const sentDm = out(/\/messages$/).filter(x => x[1].recipient.id === '901'); assert.equal(sentDm.length, 2); assert.equal(sentDm.at(-1)[1].message.text, 'Namaste, kis cheez ka price?');   // one refused, one delivered
   r = await (await eng('read')).json(); assert.deepEqual(r.items.map(x => x.from), ['late']); assert.deepEqual([(await board()).sent, (await board()).waiting], [2, 1]);
   assert.equal((await eng('bio', { text: 'x'.repeat(151) })).status, 400); await eng('bio', { text: 'Kitchens', why: 'Saaf' }); assert.equal(last('sendMessage').reply_markup.inline_keyboard[0][0].copy_text.text, 'Kitchens'); assert.equal((await board()).bio, 'ready'); await eng('read'); assert.equal((await board()).bio, 'live');
+}
+
+/* "comment TEAM": nothing before the owner's tap, then only the approved words, once for each person */
+async function gifts({ go, cookie, hook, last, sent, id }) {
+  const eng = (w, d, k = KEY) => go('/api/gift/' + w, { method: 'POST', headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, body: JSON.stringify({ client: 'acme', ...d }) }), now = () => new Date(Date.now() + 1000).toISOString().replace(/\.\d+Z/, '+0000'), old = new Date(Date.now() - 36e5).toISOString().replace(/\.\d+Z/, '+0000'), dms = () => WIRE.filter(x => /\/messages$/.test(x[0])), says = () => WIRE.filter(x => /\/replies$/.test(x[0]));
+  const plan = { word: 'TEAM', public: ['DM dekho!'], first: 'Yeh raha link. SETUP likho.', next: [{ word: 'SETUP', text: 'Step 1' }, { word: 'CONNECT', text: 'Hum bataate hain', tell: true }] }, round = async () => (await (await eng('round')).json()).acme, d0 = dms().length, r0 = says().length;
+  IGS.comments = [{ id: 'g1', text: 'Team 🔥', username: 'asha', timestamp: now() }, { id: 'g2', text: 'team', username: 'Asha', timestamp: now() }, { id: 'g3', text: 'What a great team you all are', username: 'ravi', timestamp: now() }, { id: 'g4', text: 'TEAM', username: 'early', timestamp: old }, { id: 'g5', text: 'TEAM', username: 'sharma.interiors', timestamp: now() }, { id: 'g6', text: 'team', username: 'done', timestamp: now(), replies: { data: [{ username: 'sharma.interiors' }] } }];
+  const chat = (n, who, message, t = now()) => ({ id: n, messages: { data: [{ id: 'm' + n, created_time: t, from: { id: who === 'sharma.interiors' ? '700' : '9' + n, username: who }, message }] } }); IGS.chats = [chat('1', 'asha', 'setup'), chat('2', 'kiran', 'connect please'), chat('3', 'late', 'SETUP', old), chat('4', 'sharma.interiors', 'SETUP'), chat('5', 'x', 'I already did the setup myself yesterday')];
+  assert.equal((await eng('propose', plan, 'no')).status, 401); assert.equal((await eng('propose', { ...plan, first: 'x'.repeat(951) })).status, 400); assert.equal(await round(), undefined); await eng('propose', plan);
+  const card = last('sendMessage'), mid = id(), data = card.reply_markup.inline_keyboard[0][0].callback_data, tap = (what, from = 42, m = mid) => hook({ callback_query: { id: 'q', data: data.slice(0, -1) + what, from: { id: from }, message: { chat: { id: from }, message_id: m } } });
+  for (const t of [plan.first, plan.public[0], 'Step 1', 'Hum bataate hain']) assert.ok(card.text.includes(t)); assert.deepEqual(await round(), { on: false }); await tap('y', 5); await tap('y', 42, 1); assert.deepEqual(await round(), { on: false }); assert.equal(dms().length, d0);   // a stranger, an old card
+  await tap('y'); await Promise.all([round(), round()]); assert.deepEqual(dms().slice(d0).map(x => x[1]).sort((a, b) => JSON.stringify(a) < JSON.stringify(b) ? -1 : 1), [{ recipient: { comment_id: 'g1' }, message: { text: plan.first } }, { recipient: { id: '91' }, message: { text: 'Step 1' } }, { recipient: { id: '92' }, message: { text: 'Hum bataate hain' } }]);
+  assert.deepEqual(says().slice(r0).map(x => [x[0], x[1].message]), [['g1/replies', 'DM dekho!']]); assert.match(last('sendMessage').text, /@kiran ne CONNECT/); await round(); assert.equal(dms().length, d0 + 3);
+  IGS.fail = '/messages'; IGS.comments.push({ id: 'g7', text: 'team', username: 'new', timestamp: now() }); await round(); IGS.fail = null; assert.equal(says().length, r0 + 1); assert.match(last('sendMessage').text, /nahi gaya[\s\S]*not today/); assert.deepEqual(await (await eng('status')).json(), { status: 'on', word: 'TEAM', sent: 1, failed: 1, answers: { SETUP: 1, CONNECT: 1 } });
+  /* Meta's knock must be signed; the page is open to all and holds no key */
+  const raw = '{"object":"instagram"}', sig = 'sha256=' + require('crypto').createHmac('sha256', SECRET).update(raw).digest('hex'), knock = s => go('/instagram/hook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': s }, body: raw });
+  assert.equal((await knock('sha256=0')).status, 401); assert.equal((await knock(sig)).status, 200); assert.equal((await go('/instagram/hook?hub.mode=subscribe&hub.verify_token=x&hub.challenge=5')).status, 403);
+  assert.match(await (await go('/team')).text(), /insta-team\.zip/); await tap('n'); IGS.comments.push({ id: 'g8', text: 'team', username: 'after', timestamp: now() }); assert.deepEqual(await round(), { on: false }); assert.equal(dms().length, d0 + 4); await tap('y'); assert.deepEqual(await round(), { on: false }); IGS.comments = []; IGS.chats = [];
 }
 
 /* a pretend Meta: one good code, and a login that shared one or two accounts */

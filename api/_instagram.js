@@ -50,7 +50,7 @@ async function writer(client, need = PUBLISH) {
   return { user: r.user, username: r.username, get: (path, q = {}) => ask(path, { ...q, appsecret_proof: p }, t), post: (path, d) => send(G + path, { headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...d, appsecret_proof: p }) }),
     upload: (id, bytes) => send(`https://rupload.facebook.com/ig-api-upload/v27.0/${id}`, { headers: { Authorization: 'OAuth ' + t, offset: '0', file_size: String(bytes.length) }, body: bytes }) };
 }
-const get = client => kv.readJson(acct(client)), drop = async client => kv.remove([acct(client), ...await kv.names(`inbox/${client}/`), `page/${client}.json`, ...await kv.names(`page/${client}/`)]);   // what we read from the page goes with the connection
+const get = client => kv.readJson(acct(client)), drop = async client => kv.remove([acct(client), ...await kv.names(`inbox/${client}/`), `page/${client}.json`, ...await kv.names(`page/${client}/`), ...await kv.names(`gift/${client}/`)]);   // what we read from the page goes with the connection
 const shown = r => r && { username: r.username, name: r.name, bio: r.bio, followers: r.followers, posts: r.posts, user: r.user, insights: (r.may || []).includes('instagram_manage_insights'), until: r.until, works: !r.until || Date.now() < r.until };
 /* Meta calls this when someone removes our app or asks for their data to be deleted. The message is signed with the app secret. */
 async function removed(signed, host, same) {
@@ -60,4 +60,14 @@ async function removed(signed, host, same) {
   for (const n of await kv.names('instagram/acct-')) { const r = await kv.readJson(n); if (r && r.ids.includes(id)) await drop(n.slice(15, -5)); }
   return { url: `https://${host}/instagram/deleted`, confirmation_code: hex('gone|' + id).slice(0, 16) };
 }
-module.exports = { reader, writer, app, saveApp, start, whose, finish, get, shown, drop, removed };
+/* ask Meta to knock when somebody comments or writes. Somebody else's address is never replaced. */
+async function listen(url, verify) {
+  const a = await app(); if (!a) return { error: 'Instagram is not set up' }; const key = `${a.id}|${V.open(a.enc)}`, have = ((await ask(a.id + '/subscriptions', {}, key)).data || []).find(x => x.object === 'instagram');
+  if (have && have.callback_url !== url) return { error: 'another program already listens in this Meta app', host: new URL(have.callback_url).host };
+  let d; try { d = await (await fetch(G + a.id + '/subscriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ object: 'instagram', callback_url: url, verify_token: verify, fields: 'comments,messages' }) })).json(); } catch { return { error: 'Meta did not answer' }; }
+  if (d.error) return { error: String(d.error.message).slice(0, 200) }; const pages = {};
+  for (const n of await kv.names('instagram/acct-')) { const c = n.slice(15, -5), w = await writer(c, 'instagram_manage_comments'); try { if (w) { await w.post(w.user + '/subscribed_apps', { subscribed_fields: 'comments,messages' }); pages[c] = 'on'; } } catch (e) { pages[c] = String(e.message).slice(0, 200); } }
+  return { ok: true, pages };
+}
+const signed = async (raw, sig, same) => { const a = await app(); return !!a && same(sig || '', 'sha256=' + crypto.createHmac('sha256', V.open(a.enc)).update(raw).digest('hex')); };
+module.exports = { listen, signed, reader, writer, app, saveApp, start, whose, finish, get, shown, drop, removed };
