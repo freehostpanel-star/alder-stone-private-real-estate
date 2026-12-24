@@ -39,7 +39,8 @@ async function join(client, d) {
 }
 async function note(client, d) {
   const text = cut(d.text, 400), all = await kv.readJson(file(client)) || []; if (!text) return { error: 'empty' };
-  all.push({ at: new Date().toISOString(), agent: cut(d.agent, 20) || 'Neha', text, guest: d.guest !== false, ...(['idea', 'chosen'].includes(d.kind) && { kind: d.kind }) }); await kv.writeJson(file(client), all.slice(-90)); return { ok: true };
+  const last = Date.parse(all.at(-1)?.at) || 0; /* the time is also the note's name: two notes in the same millisecond still get their own */
+  all.push({ at: new Date(Math.max(Date.now(), last + 1)).toISOString(), agent: cut(d.agent, 20) || 'Neha', text, guest: d.guest !== false, ...(['idea', 'chosen'].includes(d.kind) && { kind: d.kind }) }); await kv.writeJson(file(client), all.slice(-90)); return { ok: true };
 }
 async function end(client, d) {
   const rows = (a, n = 8) => (Array.isArray(a) ? a : []).filter(Boolean).slice(0, n).map(x => `• ${cut(x.agent, 20)}: ${cut(x.text, 160)}`), notes = rows(d.notes), ideas = Array.isArray(d.ideas) ? d.ideas.filter(Boolean) : [], won = rows(ideas.filter(x => x.chosen)), rest = rows(ideas.filter(x => !x.chosen)); if (!notes.length && !ideas.length) return { ok: true };
