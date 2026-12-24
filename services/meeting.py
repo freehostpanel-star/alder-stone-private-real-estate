@@ -115,7 +115,7 @@ def facts(c):
 
 
 def config():
-    host = lambda u: re.sub(r"^https?://|/.*$", "", u); hosts = sorted({host(c.settings["board_url"]) for c in all_clients() if c.settings.get("board_url") and "claude.ai" not in c.settings["board_url"]})
+    host = lambda u: re.sub(r"^https?://|/.*$", "", u); hosts = sorted({host(u) for c in all_clients() for u in (c.settings.get("board_url"), *c.settings.get("board_also", [])) if u and "claude.ai" not in u})      # board_also: other addresses of the same board
     voices = [{"label": l, "voice_id": v, "description": d} for k, (l, v, d, _) in TEAM.items() if k != "monitor"]
     return {"name": "Reel team meeting", "conversation_config": {
         "agent": {"language": "hi", "first_message": "{{hello}}",
