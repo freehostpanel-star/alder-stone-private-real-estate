@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
-/* For a reel whose picture is a rendered film (Blender or a camera). film.json in the run folder: {frames:"film/f%04d.png", labels:[{from,to,text}], dark:[{from,to,top}], chunks:{line:[words per caption]}, cues:[{t,sound,move,gain}]}.
+/* For a reel whose picture is a rendered film (Blender or a camera). film.json in the run folder: {frames:"film/f%04d.png", labels:[{from,to,text}], dark:[{from,to,top,a}], chunks:{line:[words per caption]}, cues:[{t,sound,move,gain}]}.
    This page only lays quiet captions and labels over the frames. */
 @font-face{font-family:"Urbanist";src:url("../../assets/fonts/Urbanist-Variable.ttf");font-weight:100 900}
 *{margin:0;padding:0;box-sizing:border-box}html,body{width:1080px;height:1920px;overflow:hidden;background:#03040c}
@@ -23,6 +23,6 @@ function caption(t){const c=CH.find(x=>t>=x.a-.05&&t<x.b-.05),o=document.getElem
  const k=ez(cl((t-c.a+.05)/.2));o.style.opacity=k;/* a long line, such as a hook shown whole, takes two rows */o.style.whiteSpace=c.ws.map(x=>x[0]).join(' ').length>24?'normal':'nowrap';o.style.transform=`translateY(${(1-k)*14}px)`;[...o.children].forEach((e,i)=>e.style.opacity=.42+.58*cl((t-c.ws[i][1]+.05)/.12))}
 window.CUES=(F.cues||[]).map(c=>({gain:1,...c})).sort((a,b)=>a.t-b.t);
 window.setTime=async t=>{const n=Math.min(F.count-1,Math.max(0,Math.round(t*30))),u=F.base+F.frames.replace('%04d',String(n).padStart(4,'0'));if(img.dataset.u!==u){img.dataset.u=u;img.src=u;await img.decode()}
- document.querySelectorAll('.label').forEach(e=>{const a=ez(cl((t-e.dataset.a)/.35))*(1-ez(cl((t-e.dataset.b)/.25)));e.style.opacity=a;e.style.visibility=a>.01?'visible':'hidden';e.style.marginTop=(1-a)*16+'px'});/* {from,to}: something with its own words is behind the caption, so it goes dark there *//* top:true = behind the label instead */for(const[id,top]of[['dark',false],['darkTop',true]])document.getElementById(id).style.opacity=Math.max(0,...(F.dark||[]).filter(d=>!!d.top===top).map(d=>ez(cl((t-d.from)/.3))*(1-ez(cl((t-d.to)/.3)))));caption(t)};
+ document.querySelectorAll('.label').forEach(e=>{const a=ez(cl((t-e.dataset.a)/.35))*(1-ez(cl((t-e.dataset.b)/.25)));e.style.opacity=a;e.style.visibility=a>.01?'visible':'hidden';e.style.marginTop=(1-a)*16+'px'});/* {from,to}: something with its own words is behind the caption, so it goes dark there *//* top:true = behind the label instead */for(const[id,top]of[['dark',false],['darkTop',true]])document.getElementById(id).style.opacity=Math.max(0,...(F.dark||[]).filter(d=>!!d.top===top).map(d=>(d.a??1)*ez(cl((t-d.from)/.3))*(1-ez(cl((t-d.to)/.3)))));caption(t)};
 window.READY=Promise.all([document.fonts.ready,document.fonts.load('800 40px Urbanist'),document.fonts.load('650 40px Urbanist')]).then(()=>true);
 </script></body></html>
