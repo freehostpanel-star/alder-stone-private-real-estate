@@ -56,3 +56,7 @@ The `motion` agent does all of this section up to the draft, in its own chat: "3
 
 ## Instagram's hourly limit
 Meta counts all calls of our app over one hour (posting, comments, messages, numbers). Going on when it is full makes the block longer. TEAM comments are answered from Meta's own notice, so nobody needs to look for them: do not run `services.gift round` or `services.inbox read` to "check". `services.gift status` makes no call to Instagram and is always fine; `resting` there means wait. `services.gift pause --client NAME --minutes 60` stops every look.
+
+When the owner wants to answer people alone: `services.gift off --client NAME`. Nothing goes out by itself until the owner taps "Chalu karo" in Telegram. If `status` says `asked`, it is off on purpose: never propose the texts again, never run `round` or `inbox read`, unless the owner asks.
+
+An approved reel that meets a full limit is posted by the board itself: `services.orders look` tries again every hour for three hours (`limit is full, tries again`). Do nothing else, and do not tell the owner each time; the board has told them once. `gave up` means the owner has a button.

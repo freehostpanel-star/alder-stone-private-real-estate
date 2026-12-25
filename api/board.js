@@ -117,7 +117,7 @@ module.exports = async (req, res) => {
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
       const d = await body(req) || {}, what = p.slice(10); if (what === 'listen') { const r = await gift.listen(req.headers.host); return json(r.error ? 409 : 200, r); } if (what === 'round') return json(200, await gift.round(tg.tell, 0, true));
       if (!SLUG.test(d.client || '')) return json(400, { error: 'bad request' }); if (what === 'status') return json(200, await gift.status(d.client)); if (what === 'pause') return json(200, await gift.pause(d.client, d.minutes));
-      if (what === 'propose') { const { code, ...r } = await tg.mail('propose', d); return json(code, r); } return json(404, { error: 'not found' });
+      if (what === 'propose' || what === 'off') { const { code, ...r } = await tg.mail(what, d); return json(code, r); } return json(404, { error: 'not found' });
     }
     if (p === '/api/telegram/hook' && req.method === 'POST') {
       const u = await body(req); try { if (!await tg.hook(u, req.headers['x-telegram-bot-api-secret-token'], same)) return json(401, { error: 'no' }); } catch (e) { console.error('hook:', e.message); }

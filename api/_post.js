@@ -2,6 +2,8 @@
 // client, it must be for exactly this video and caption (checksum), and the same reel can never go out twice.
 const crypto = require('crypto'), kv = require('./_store.js'), ig = require('./_instagram.js');
 const film = c => `post/${c}.mp4`, dir = c => `post/${c}/`, book = (c, d) => `${dir(c)}${d.slice(0, 24)}.json`, STALE = 6 * 60e3, rest = ms => new Promise(r => setTimeout(r, ms));
+/* only when Meta said "the hour is full": then nothing was posted, so the same yes is tried again later, for three hours */
+const AGAIN = 3.25 * 36e5, GAP = 40 * 6e4, waits = L => !!L && L.status === 'failed' && !!L.limited && Date.now() - L.limited < AGAIN, retry = L => waits(L) && Date.now() - L.at >= GAP;
 const digest = (video, caption) => crypto.createHash('sha256').update(video).update('\0' + caption).digest('hex');
 
 /* the exact file waits here from the moment it is sent for approval until it is posted or refused */
@@ -25,7 +27,7 @@ async function go(c, a, person) {
   if (!person || a.by !== String(person.user)) return { status: 'refused', why: 'the yes did not come from the right person' };
   if (!/^[0-9a-f]{64}$/.test(a.digest || '')) return { status: 'refused', why: 'no checksum' };
   if (a.post_at && !(Date.parse(a.post_at) <= Date.now())) return { status: 'waiting', why: 'approved for a later time' };
-  let L = await kv.readJson(book(c, a.digest)) || { n: 0, digest: a.digest, run: a.run }; if (['published', 'unclear'].includes(L.status)) return L;                 // unclear: only a person can look
+  let L = await kv.readJson(book(c, a.digest)) || { n: 0, digest: a.digest, run: a.run }; if (['published', 'unclear', 'stopped'].includes(L.status)) return L;                 // unclear: only a person can look
   if (['working', 'publishing'].includes(L.status) && Date.now() - L.at < STALE) return { ...L, busy: true };
   const n = L.n + 1; if (!await kv.claim(`${dir(c)}${a.digest.slice(0, 24)}.try${n}`)) return { ...L, busy: true };                   // only one of two quick taps gets this
   const was = L.status, save = async x => { L = { ...L, ...x, at: Date.now() }; await kv.writeJson(book(c, a.digest), L); }, done = async (api, id) => {
@@ -33,7 +35,7 @@ async function go(c, a, person) {
     await save({ status: 'published', media_id: media || null, permalink: link, posted: new Date().toISOString() }); await free(c); return L; };
   try {
     const api = await ig.writer(c); if (!api) throw new Error('Instagram juda nahi hai, ya post karne ki permission nahi hai.');
-    let s = L.container ? await api.get(L.container, { fields: 'status_code' }).catch(() => ({})) : {}; if (L.container && s.status_code === 'PUBLISHED') return await done(api);
+    let s = L.container ? await api.get(L.container, { fields: 'status_code' }).catch(e => { if (was !== 'publishing' && ig.LIMIT.test(e.message)) throw e; return {}; }) : {}; if (L.container && s.status_code === 'PUBLISHED') return await done(api);
     if (was === 'publishing' && s.status_code !== 'FINISHED') { await save({ n, status: 'unclear', why: 'Pichli koshish beech mein ruki. Instagram par dekho ki reel lagi hai ya nahi.' }); return L; }
     await save({ n, status: 'working', why: '' });
     if (s.status_code !== 'FINISHED') {
@@ -44,6 +46,10 @@ async function go(c, a, person) {
     await save({ status: 'publishing' });                                      // written BEFORE the call, so a crash right here is noticed
     let m; try { m = await api.post(api.user + '/media_publish', { creation_id: L.container }); } catch (e) { if (!e.answered) { await save({ status: 'unclear', why: 'Instagram ka jawab nahi aaya. Page par dekho ki reel lagi hai ya nahi.' }); return L; } throw e; }
     return await done(api, m.id);
-  } catch (e) { await save({ n, status: 'failed', why: String(e.message).slice(0, 240) }); return L; }
+  } catch (e) { const full = ig.LIMIT.test(e.message); await save({ n, status: 'failed', why: full ? 'Instagram ki ghante wali limit bhari hui hai.' : String(e.message).slice(0, 240), limited: full ? L.limited || Date.now() : null }); return L; }
 }
-module.exports = { hold, free, go, ledger, rehearse, digest, dir, film };
+/* the owner does not want it any more. Taking the next try's lock means a try that starts right now cannot post it. */
+async function stop(c, d) {
+  const L = await ledger(c, d); if (!L || L.status !== 'failed' || !await kv.claim(`${dir(c)}${d.slice(0, 24)}.try${L.n + 1}`)) return false; await kv.writeJson(book(c, d), { ...L, status: 'stopped', at: Date.now() }); await free(c); return true;
+}
+module.exports = { hold, free, go, stop, waits, retry, ledger, rehearse, digest, dir, film };

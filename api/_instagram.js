@@ -6,6 +6,8 @@ const crypto = require('crypto'), kv = require('./_store.js'), { hex, vault } = 
 const APP = 'instagram/app.json', acct = c => `instagram/acct-${c}.json`, back = host => `https://${host}/instagram/callback`, G = 'https://graph.facebook.com/v27.0/', PUBLISH = 'instagram_content_publish';
 const app = () => kv.readJson(APP), proof = (token, secret) => crypto.createHmac('sha256', secret).update(token).digest('hex');
 
+/* Meta says no because the hour is full: nothing happened there, a later try is fine */
+const LIMIT = /request limit|rate limit|too many (calls|actions)/i;
 /* how full Meta's hour is, in percent: it says so with every answer */
 let use = { pct: 0, at: 0 }; const load = () => Date.now() - use.at < 6e5 ? use.pct : 0, note = async r => { if (kv.tally) await kv.tally('instagram'); try { const n = JSON.parse(r.headers.get('x-app-usage')).call_count; if (n >= 0) use = { pct: n, at: Date.now() }; } catch { } return r; };
 async function ask(path, q, token) {
@@ -73,4 +75,4 @@ async function listen(url, verify) {
 }
 const client = async id => { if (!id) return null; for (const n of await kv.names('instagram/acct-')) if (String(((await kv.readJson(n)) || {}).user) === String(id)) return n.slice(15, -5); return null; };          // whose page a knock is about
 const signed = async (raw, sig, same) => { const a = await app(); return !!a && same(sig || '', 'sha256=' + crypto.createHmac('sha256', V.open(a.enc)).update(raw).digest('hex')); };
-module.exports = { load, client, listen, signed, reader, writer, app, saveApp, start, whose, finish, get, shown, drop, removed };
+module.exports = { LIMIT, load, client, listen, signed, reader, writer, app, saveApp, start, whose, finish, get, shown, drop, removed };

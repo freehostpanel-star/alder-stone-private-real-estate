@@ -67,8 +67,13 @@ async function hook(u, secret, same) {
   if (q && (await talk.tap(tg, q, from, chat) || await inbox.tap(tg, q, from, chat) || await gift.tap(tg, q, from, chat) || boss && await orders.tap(tg, await ours(), q, from, chat))) return true;
   const asks = (await kv.readAll('telegram/ask-')).filter(a => (a.user || c.owner.user) === from);
   if (q) {
-    const [act, token] = String(q.data || '').split(':'), a = asks.find(x => x.token === token && (x.message_id === q.message.message_id || act === 'po' && x.again === q.message.message_id || ['nw', 'st'].includes(act) && x.plan === q.message.message_id)), say = t => tg('answerCallbackQuery', { callback_query_id: q.id, text: t, show_alert: true });
+    const [act, token] = String(q.data || '').split(':'), a = asks.find(x => x.token === token && (x.message_id === q.message.message_id || ['po', 'ca'].includes(act) && x.again === q.message.message_id || ['nw', 'st'].includes(act) && x.plan === q.message.message_id)), say = t => tg('answerCallbackQuery', { callback_query_id: q.id, text: t, show_alert: true });
     if (act === 'po' && a && a.status === 'approved' && a.live) { await say('Dobara koshish kar rahe hain. Link yahin aayega.'); waitUntil(publish(tg, a)); return true; }
+    if (act === 'ca' && a) {                                       // it waits for Instagram's limit, and the owner does not want it any more
+      if (a.status !== 'approved' || !await post.stop(a.client, a.digest)) { await say('Abhi koshish chal rahi hai, ya kaam ho chuka hai. 5 minute baad dekho.'); return true; }
+      Object.assign(a, { status: 'rejected', by: String(from), at: new Date().toISOString(), note: 'stopped while waiting for the limit' }); await kv.writeJson(ask(a.client), a);
+      try { await tg('editMessageReplyMarkup', { chat_id: chat, message_id: a.again }); } catch {} await say('Rok di. Yeh reel post nahi hogi.'); try { await planned(a, 'stopped by the owner', 'failed'); } catch (e) { console.error('board:', e.message); } return true;
+    }
     if (a && a.plan === q.message.message_id && ['nw', 'st'].includes(act)) {      // approved for later: post it now after all, or stop it
       if (a.status !== 'approved' || !a.live || !later(a) || await post.ledger(a.client, a.digest)) { await say('Ab der ho gayi. Is reel par kaam ho chuka hai.'); return true; }
       const now = act === 'nw'; if (now) a.post_at = null; else Object.assign(a, { status: 'rejected', by: String(from), at: new Date().toISOString(), note: 'stopped before the posting time' }); await kv.writeJson(ask(a.client), a);
@@ -114,12 +119,14 @@ async function decide(tg, a, status, by, note) {
   } else if (status === 'approved' && a.live) waitUntil(publish(tg, a)); else if (status !== 'approved') await post.free(a.client);
 }
 /* the last yes with posting switched on: the reel goes to Instagram and the link comes back here */
-async function publish(tg, a) {
+async function publish(tg, a, quiet) {
   let r; try { r = await post.go(a.client, a, await decider(a.client)); } catch (e) { r = { status: 'failed', why: e.message }; } if (r.busy || r.status === 'waiting') return r;
   if (a.plan) try { await tg('editMessageReplyMarkup', { chat_id: a.chat, message_id: a.plan }); } catch {}
   const again = { inline_keyboard: [[{ text: '🔁 Dobara koshish', callback_data: 'po:' + a.token }]] }, to = text => ({ chat_id: a.chat, text });
-  const m = r.status === 'published' ? await tg('sendMessage', to(`Post ho gayi! 🎉\n\n${r.permalink || 'Link nahi mila, par reel aapke page par hai.'}\n\n48 ghante baad batayenge kaisi chali.`)) : await tg('sendMessage', { ...to(`Post nahi hui.\n\n${r.why || 'Kuch atak gaya.'}`), ...(r.status === 'failed' ? { reply_markup: again } : {}) });
-  if (r.status === 'failed') { a.again = m.message_id; await kv.writeJson(ask(a.client), a); }
+  const until = post.waits(r) && clock(new Date(r.limited + LATE).toISOString());
+  if (until && quiet && a.again) { try { await posted(a, r); } catch (e) { console.error('board:', e.message); } return r; }          // said once already
+  const m = until ? await tg('sendMessage', { ...to(`"${a.title}" abhi post nahi hui. Instagram ki ghante wali limit bhari hui hai.\n\nHar ghante khud dobara koshish hogi, ${until} tak. Aapko kuch nahi karna.\n\nKhud post mat karna, warna reel do baar jaayegi. Kar chuke ho, ya ab nahi karni, toh 🛑 dabao.`), reply_markup: { inline_keyboard: [[...again.inline_keyboard[0], { text: '🛑 Mat post karo', callback_data: 'ca:' + a.token }]] } }) : r.status === 'published' ? await tg('sendMessage', to(`Post ho gayi! 🎉\n\n${r.permalink || 'Link nahi mila, par reel aapke page par hai.'}\n\n48 ghante baad batayenge kaisi chali.`)) : await tg('sendMessage', { ...to(`Post nahi hui.\n\n${r.why || 'Kuch atak gaya.'}`), ...(r.status === 'failed' ? { reply_markup: again } : {}) });
+  if (r.status === 'failed') { a.again = m.message_id; if (!until) a.told = true; await kv.writeJson(ask(a.client), a); }
   if (a.stage === 'client' && r.status === 'published') try { await tell(`${a.client}: reel post ho gayi. ${r.permalink || ''}`); } catch { }
   try { await posted(a, r); } catch (e) { console.error('board:', e.message); } return r;
 }
@@ -128,8 +135,13 @@ const LATE = 3 * 36e5;
 async function due() {
   const c = await config(), out = []; if (!c || !c.owner) return out; const tg = (m, d) => call(open(c.enc), m, d);
   for (const a of await kv.readAll('telegram/ask-')) {
-    if (a.status !== 'approved' || !a.live || !a.post_at || later(a)) continue;
-    const L = await post.ledger(a.client, a.digest); if (L && !['working', 'publishing'].includes(L.status)) continue;
+    if (a.status !== 'approved' || !a.live) continue; const L = await post.ledger(a.client, a.digest);
+    if (post.retry(L)) { const r = await publish(tg, a, true); out.push({ client: a.client, run: a.run, status: r.busy ? 'busy' : post.waits(r) ? 'limit is full, tries again' : r.status, permalink: r.permalink || null }); continue; }
+    if (L && L.status === 'failed' && L.limited && !post.waits(L) && !a.told) {      // three hours are over: now a tap is needed
+      const old = a.again, m = await tg('sendMessage', { chat_id: a.chat, text: `"${a.title}" 3 ghante mein bhi post nahi ho payi, Instagram ki limit bhari rahi.\n\nAb khud koshish band hai. Jab post karni ho tab button dabao.`, reply_markup: { inline_keyboard: [[{ text: '🔁 Dobara koshish', callback_data: 'po:' + a.token }]] } });
+      Object.assign(a, { told: true, again: m.message_id }); await kv.writeJson(ask(a.client), a); try { await tg('editMessageReplyMarkup', { chat_id: a.chat, message_id: old }); } catch {} out.push({ client: a.client, run: a.run, status: 'gave up, limit stayed full', permalink: null }); continue;
+    }
+    if (!a.post_at || later(a)) continue; if (L && !['working', 'publishing'].includes(L.status)) continue;
     if (!L && Date.now() - Date.parse(a.post_at) > LATE) {      // the board was down at that hour: an old yes must not post out of the blue, so ask
       if (a.missed) continue; a.missed = true; await kv.writeJson(ask(a.client), a);
       const m = await tg('sendMessage', { chat_id: a.chat, text: `"${a.title}" ${clock(a.post_at)} par post nahi ho payi.\n\nAb post karni ho toh button dabao. Aap khud post kar chuke ho toh kuch mat dabana.`, reply_markup: { inline_keyboard: [[{ text: '⚡ Ab post karo', callback_data: 'po:' + a.token }]] } });
@@ -183,7 +195,7 @@ async function speak(what, d) {
   return talk[what]((m, x) => call(open(c.enc), m, x), to, d);
 }
 async function mail(what, d) {
-  const to = await decider(d.client), c = await config(); return to ? (what === 'propose' ? gift : inbox)[what]((m, x) => call(open(c.enc), m, x), to, d) : { code: 409, error: 'Telegram is not connected yet' };
+  const to = await decider(d.client), c = await config(); return to ? (['propose', 'off'].includes(what) ? gift : inbox)[what]((m, x) => call(open(c.enc), m, x), to, d) : { code: 409, error: 'Telegram is not connected yet' };
 }
 async function status(client) {
   const ok = SLUG.test(client || ''), [c, a, w, theirs] = await Promise.all([config(), ok ? kv.readJson(ask(client)) : null, ok ? who(client) : null, ok ? kv.readJson(`clients/${client}.json`) : null]);

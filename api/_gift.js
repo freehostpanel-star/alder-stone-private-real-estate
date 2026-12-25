@@ -7,11 +7,11 @@ const cut = (s, n) => String(s == null ? '' : s).replace(/\r/g, '').trim().slice
 /* a short text that has the word on its own: "TEAM", "team please", not "what a great team you all are" */
 const asks = (text, word) => { const w = (String(text || '').normalize('NFKC').replace(/@[\w.]+/g, ' ').match(/[\p{L}\p{N}]+/gu) || []).map(x => x.toLowerCase()); return (w.length > 0 && w.length <= 4 && w.includes(word.toLowerCase())) || (w.length <= 12 && w[0] === word.toLowerCase()); };          // also "TEAM, does it work on Android?"
 /* Instagram counts our calls for an hour. When it says "enough", nobody is lost: they get their message at a later look. */
-const LIMIT = /request limit|rate limit|too many (calls|actions)/i, seenFile = c => `gift/${c}/seen-2.json`, waitFile = c => `gift/${c}/wait.json`, lookFile = c => `gift/${c}/look.json`, holdFile = c => `gift/${c}/hold.json`, REST = 40 * 6e4;
+const LIMIT = ig.LIMIT, seenFile = c => `gift/${c}/seen-2.json`, waitFile = c => `gift/${c}/wait.json`, lookFile = c => `gift/${c}/look.json`, holdFile = c => `gift/${c}/hold.json`, REST = 40 * 6e4;
 
 const card = p => `🎁 "${p.word}" comment karne walon ke liye\n\nCOMMENT KE NEECHE (inmein se ek):\n${p.public.map(x => '• ' + x).join('\n')}\n\nDM 1, turant:\n${p.first}\n\n${p.next.map(n => `Jab woh DM mein ${n.word} likhe:\n${n.text}`).join('\n\n')}`;
 const keys = p => ({ inline_keyboard: [p.status === 'on' ? [{ text: '⏸ Band karo', callback_data: 'gf:' + p.token + ':n' }] : [{ text: '✅ Chalu karo', callback_data: 'gf:' + p.token + ':y' }, { text: '🚫 Nahi', callback_data: 'gf:' + p.token + ':n' }]] });
-const HOW = { asked: '\n\nChalu karoge toh yahi message apne aap jaayenge, sirf unko jo yeh shabd likhenge. Kabhi bhi band kar sakte ho.', on: '\n\n✅ Chalu hai. Yahi message apne aap ja rahe hain.', off: '\n\n🚫 Band hai. Kuch nahi jaayega.' };
+const HOW = { asked: '\n\nChalu karoge toh yahi message apne aap jaayenge, sirf unko jo yeh shabd likhenge. Kabhi bhi band kar sakte ho.', on: '\n\n✅ Chalu hai. Yahi message apne aap ja rahe hain.', off: '\n\n🚫 Band hai. Kuch nahi jaayega.', rest: '\n\n⏸ Abhi band hai. Kuch apne aap nahi jaayega. Chalu karoge toh sirf uske baad wale comments par message jaayega.' };
 
 /* the engine hands in the texts; nothing is on before the tap */
 async function propose(tg, to, d) {
@@ -21,6 +21,11 @@ async function propose(tg, to, d) {
   const text = card(p) + HOW.asked; if (text.length > 4000) return { code: 400, error: 'all texts together are too long' };
   const m = await tg('sendMessage', { chat_id: to.chat, text, reply_markup: keys(p), ...QUIET }); p.message_id = m.message_id; await kv.writeJson(file(d.client), p);
   if (old && old.message_id) try { await tg('editMessageReplyMarkup', { chat_id: old.chat, message_id: old.message_id }); } catch { } return { code: 200, message_id: m.message_id };
+}
+/* switched off for a while because the owner said so in the chat. Only the owner's tap switches it on again, and then only for new comments. */
+async function off(tg, to, d) {
+  const p = await kv.readJson(file(d.client)); if (!p || p.status === 'off') return { code: 409, error: 'nothing is switched on' }; p.status = 'asked'; await kv.writeJson(file(d.client), p);
+  try { await tg('editMessageText', { chat_id: p.chat, message_id: p.message_id, text: card(p) + HOW.rest, reply_markup: keys(p), ...QUIET }); } catch { } return { code: 200, status: 'off until the tap' };
 }
 async function tap(tg, q, from, chat) {
   const [act, token, what] = String(q.data || '').split(':'); if (act !== 'gf') return false; const say = text => tg('answerCallbackQuery', { callback_query_id: q.id, text, show_alert: true });
@@ -105,4 +110,4 @@ async function status(c) { const p = await kv.readJson(file(c)), n = await kv.na
 
 const word = () => V.sign('hook'); const greet = (q, eq) => q.get('hub.mode') === 'subscribe' && eq(q.get('hub.verify_token') || '', word()) ? q.get('hub.challenge') || '' : null;
 const listen = host => ig.listen(`https://${host}/instagram/hook`, word());
-module.exports = { propose, tap, sweep, round, knock, held, pause, status, greet, listen, asks, SLUG };
+module.exports = { propose, off, tap, sweep, round, knock, held, pause, status, greet, listen, asks, SLUG };
