@@ -152,9 +152,9 @@ module.exports = async (req, res) => {
       const d = await body(req); if (!SLUG.test(d.client || '') || !(d.parts > 0 && d.parts < 15)) return json(400, { error: 'bad request' });
       const names = Array.from({ length: d.parts }, (_, n) => tg.part(d.client, n)), video = Buffer.concat(await Promise.all(names.map(store.readBytes))); await store.remove(names); const r = await post.rehearse(d.client, video, String(d.caption || '')); return json(r.error ? 409 : 200, r);
     }
-    if ((p === '/api/meeting/setup' && req.method === 'POST') || p === '/api/meeting/notes') {
+    if ((['/api/meeting/setup', '/api/meeting/door'].includes(p) && req.method === 'POST') || p === '/api/meeting/notes') {
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
-      if (p === '/api/meeting/notes') return json(200, req.method === 'POST' ? await meeting.drop(u.searchParams.get('client'), ((await body(req)) || {}).drop) : { notes: await meeting.notes(u.searchParams.get('client')) }); const r = await meeting.setup(await body(req)); return json(r.error ? 400 : 200, r);
+      if (p === '/api/meeting/notes') return json(200, req.method === 'POST' ? await meeting.drop(u.searchParams.get('client'), ((await body(req)) || {}).drop) : { notes: await meeting.notes(u.searchParams.get('client')) }); const r = await meeting[p.slice(13)](await body(req)); return json(r.error ? 400 : 200, r);
     }
     if (p === '/login' && req.method === 'POST') {
       const who = caller(req);
@@ -178,7 +178,7 @@ module.exports = async (req, res) => {
       if (!c) return json(200, { clients: [] });
       const tag = v[c] + '-' + names.length; if (u.searchParams.get('v') === tag) return send(204, 'text/plain', '');
       const s = await store.load(c); if (!s) return json(200, { clients: [] });
-      const t = await tg.config(), { meeting: _, ...open } = JSON.parse(s); return json(200, { ...open, clients: names, v: tag, telegram: t && t.owner ? 'on' : 'off' });
+      const t = await tg.config(), { meeting: _, ...open } = JSON.parse(s); return json(200, { ...open, clients: names, v: tag, telegram: t && t.owner ? 'on' : 'off', room: await meeting.closed() ? 'off' : 'on' });
     }
     if (['/api/meeting/open', '/api/meeting/join', '/api/meeting/note', '/api/meeting/end'].includes(p) && req.method === 'POST') {
       const c = u.searchParams.get('client') || ''; if (!Object.keys(await store.versions()).includes(c)) return json(404, { error: 'not found' });

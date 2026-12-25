@@ -1,6 +1,7 @@
 """The meeting room on the online board: talk with the agents by voice.
    python -m services.meeting setup            makes or updates the voice team at ElevenLabs and tells the board about it
    python -m services.meeting notes --client NAME   what was asked for in meetings, into context/meeting-notes.md
+   python -m services.meeting close|open       closes the room (it uses the reels' voice credits) or opens it again
 One ElevenLabs agent plays the whole team and changes voice. It only knows the facts the board gives it at the start of a meeting."""
 import argparse, json, re
 import requests
@@ -147,7 +148,8 @@ def board(c, path, **k):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("cmd", choices=["setup", "notes", "facts"]); ap.add_argument("--client"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("cmd", choices=["setup", "notes", "facts", "close", "open"]); ap.add_argument("--client"); a = ap.parse_args()
+    if a.cmd in ("close", "open"): print(board(next(c for c in all_clients() if c.settings.get("board_url")), "door", json={"closed": a.cmd == "close"})); return
     if a.cmd == "facts": print(json.dumps(facts(Client(a.client)), ensure_ascii=False, indent=1)); return
     if a.cmd == "notes":
         c = Client(a.client); rows = board(c, f"notes?client={c.slug}")["notes"]

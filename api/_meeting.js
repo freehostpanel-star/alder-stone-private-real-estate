@@ -11,7 +11,11 @@ const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' aur 
 
 // what one agent knows: everything when in the room, the short version when not
 const knows = (r, m, k, here) => `## ${r.team[k].label}${here ? '' : ' (not in the room)'}\n${cut(m.by[k], here ? 5500 : 900)}`;
+/* the owner can close the room (it uses the same voice credits as the reels): then nobody can start a meeting or bring somebody in */
+const SHUT = 'meeting/closed.json', closed = async () => !!((await kv.readJson(SHUT)) || {}).closed;
+async function door(d) { if (typeof (d && d.closed) !== 'boolean') return { error: 'say closed: true or false' }; await kv.writeJson(SHUT, { closed: d.closed, at: Date.now() }); return { ok: true, closed: d.closed }; }
 async function room(client) {
+  if (await closed()) return { error: 'The meeting room is closed for now. Use "Message the team".' };
   const r = await kv.readJson(ROOM); if (!r) return { error: 'The meeting room is not set up yet.' };
   const s = JSON.parse(await kv.load(client) || '{}'); return s.meeting ? { r, s, m: s.meeting } : { error: 'The agents have nothing to talk about yet. Run them once first.' };
 }
@@ -50,4 +54,4 @@ async function end(client, d) {
 const notes = async c => SLUG.test(c || '') ? await kv.readJson(file(c)) || [] : [];
 /* takes exactly these lines out again, by the moment they were written */
 async function drop(client, ats) { const all = await notes(client), left = all.filter(x => !(Array.isArray(ats) ? ats : []).includes(x.at)); if (left.length < all.length) await kv.writeJson(file(client), left); return { ok: true, removed: all.length - left.length }; }
-module.exports = { drop, setup, open, join, note, end, notes, file };
+module.exports = { closed, door, drop, setup, open, join, note, end, notes, file };
