@@ -16,7 +16,9 @@ srv.listen(0, async () => {
     M.delete([...M.keys()].find(k => k[0] === 'c')); await assert.rejects(s.readBytes('post/a.mp4'), /missing/);          // never half a video
     await s.remove(['post/a.mp4', 'ask/q-1', 'not-there']); assert.equal(pieces(), 0); assert.equal((await s.names('ask/')).length, 2);
     await s.save('acme', '{"a":1}', 'v1', true); C.clear(); assert.deepEqual(Object.keys(await s.versions()), ['acme']); assert.equal(await s.load('acme'), '{"a":1}'); await s.dropBoard('acme'); C.clear(); assert.deepEqual(await s.versions(), {});
+    await s.tally('x'); await s.tally('x'); assert.equal(await s.tallied('x'), 2); assert.equal(await s.tallied('y'), 0);
     down = true; await assert.rejects(s.claim('post/b/try1'), /limit/); await assert.rejects(s.readJson('ask/q-2'), /limit/);          // out of quota is an error, never "nothing there"
-    await s.tally('x'); await s.tally('x'); assert.equal(await s.tallied('x'), 2); assert.equal(await s.tallied('y'), 0); console.log('ok'); process.exit(0);
+    await s.tally('x');          // a counter never stops the real work
+    console.log('ok'); process.exit(0);
   } catch (e) { console.error(e); process.exit(1); }
 });
