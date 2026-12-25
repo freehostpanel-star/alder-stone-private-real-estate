@@ -111,11 +111,11 @@ module.exports = async (req, res) => {
     if (p === '/instagram/hook') {
       if (req.method !== 'POST') { const word = gift.greet(u.searchParams, same); return word === null ? send(403, 'text/plain', '') : send(200, 'text/plain', word); }
       const raw = await bytes(req); if (!await ig.signed(raw, req.headers['x-hub-signature-256'], same)) return json(401, { error: 'not signed by Meta', read: raw.length });
-      waitUntil(gift.round(tg.tell)); return json(200, { ok: true });
+      waitUntil(gift.knock(raw, tg.tell)); return json(200, { ok: true });
     }
     if (p.startsWith('/api/gift/') && req.method === 'POST') {
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
-      const d = await body(req) || {}, what = p.slice(10); if (what === 'listen') { const r = await gift.listen(req.headers.host); return json(r.error ? 409 : 200, r); } if (what === 'round') return json(200, await gift.round(tg.tell, 0));
+      const d = await body(req) || {}, what = p.slice(10); if (what === 'listen') { const r = await gift.listen(req.headers.host); return json(r.error ? 409 : 200, r); } if (what === 'round') return json(200, await gift.round(tg.tell, 0, true));
       if (!SLUG.test(d.client || '')) return json(400, { error: 'bad request' }); if (what === 'status') return json(200, await gift.status(d.client));
       if (what === 'propose') { const { code, ...r } = await tg.mail('propose', d); return json(code, r); } return json(404, { error: 'not found' });
     }
@@ -130,7 +130,7 @@ module.exports = async (req, res) => {
     }
     if (p === '/api/due') {                                                  // posts only what the owner already approved for a time that has come
       const h = req.headers.authorization || ''; if (!same(h, 'Bearer ' + E.key) && !(process.env.CRON_SECRET && same(h, 'Bearer ' + process.env.CRON_SECRET))) return json(401, { error: 'wrong key' });
-      return json(200, { posted: await tg.due() });
+      const posted = await tg.due(); try { await gift.round(tg.tell, 0); } catch (e) { console.error('gift:', e.message); } return json(200, { posted });
     }
     if (p.startsWith('/api/telegram/')) {
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
