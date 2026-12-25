@@ -72,7 +72,7 @@ async function telegram(go, cookie, push, d) {
   await send('token-number-two'); await tap('ok', 'token-number-two'); assert.equal((await now()).status, 'pending'); mid = n;                    // the right code on an older message
   await tap('ok', 'token-number-one'); assert.equal((await now()).status, 'pending'); await tap('ok', 'token-number-two'); assert.equal((await now()).status, 'approved');
   const run = JSON.parse(H.acme).run; assert.equal(run.steps.approval.status, 'done'); assert.equal(run.next, 'publisher');
-  await talking({ api, hook, msg, last, sent, id: () => n });
+  await talking({ go, cookie, api, hook, msg, last, sent, id: () => n });
   await meetings({ go, cookie, push, d, last });
   await onboarding({ go, cookie, push, api, hook, msg, last, sent, video, sha256, steps, id: () => n });
   await posting({ go, cookie, push, api, hook, msg, last, sent, id: () => n }); await mailbox({ go, cookie, push, hook, msg, last, sent, id: () => n }); await gifts({ go, cookie, hook, last, sent, id: () => n });
@@ -80,7 +80,7 @@ async function telegram(go, cookie, push, d) {
 }
 
 /* short updates and questions: one at a time, only the right person answers, and an answer is asked for once */
-async function talking({ api, hook, msg, last, sent, id }) {
+async function talking({ go, cookie, api, hook, msg, last, sent, id }) {
   const post = (p, b) => api(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: 'acme', ...b }) }), got = async () => (await api('answers?client=acme')).json(), count = m => sent.filter(x => x[0] === m).length;
   await post('note', { live: true, run: 'r9', text: 'one' }); const live = id(), before = count('sendMessage'); await post('note', { live: true, run: 'r9', text: 'two' }); await post('note', { live: true, run: 'r9', text: 'two' });
   assert.equal(count('sendMessage'), before); assert.deepEqual([last('editMessageText').message_id, last('editMessageText').text], [live, 'two']); assert.equal((await post('note', { text: '' })).status, 400);
@@ -92,6 +92,15 @@ async function talking({ api, hook, msg, last, sent, id }) {
   let a = await got(); assert.deepEqual([a.open, a.answers.map(x => x.answer), a.waiting], [false, ['Followers', '50 naye leads'], ['face']]);
   assert.equal((await (await post('ask', { questions: Q.slice(0, 2) })).json()).asked, 0); await hook(msg(42, '/sawaal')); assert.match(last('sendMessage').text, /Goal\?/); assert.equal((await got()).answers.length, 0); await hook(msg(5, 'x')); assert.equal((await got()).answers.length, 0);
   for (const w of ['Leads', 'x', 'y']) await hook(msg(42, w));
+  /* the owner gives the team work: a plain message needs one more tap, a stranger's does nothing */
+  const team = (o = {}, k = KEY) => go('/api/orders/team?client=acme', { headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, ...o }), todo = async () => (await (await team()).json()).orders.map(o => o.text);
+  await hook(msg(5, 'delete it all')); assert.equal(Object.keys(F).filter(k => k.startsWith('orders/')).length, 0); await hook(msg(42, 'Kal ki reel: late payment')); q = last('sendMessage'); at = id(); assert.match(q.text, /Team ko yeh kaam dun\?[\s\S]*late payment/); assert.deepEqual(await todo(), []);
+  const yes = q.reply_markup.inline_keyboard[0][0].callback_data; await press(yes, 5); assert.deepEqual(await todo(), []); await press(yes); await press(yes); assert.deepEqual(await todo(), ['Kal ki reel: late payment']);
+  await hook(msg(42, 'chhodo')); q = last('sendMessage'); at = id(); await press(q.reply_markup.inline_keyboard[0][1].callback_data); assert.equal((await todo()).length, 1); assert.equal((await team({}, 'no')).status, 401);
+  const box = (o, c = cookie) => go('/api/orders' + (o ? '' : '?client=acme'), { headers: { cookie: c, 'Content-Type': 'application/json' }, ...(o && { method: 'POST', body: JSON.stringify(o) }) }); assert.equal((await box({ client: 'acme', text: 'x' }, '')).status, 404); assert.equal((await box({ client: 'nobody', text: 'x' })).status, 404); assert.equal((await box({ client: 'acme', text: '  ' })).status, 400);
+  await new Promise(r => setTimeout(r, 3)); let rows = (await (await box({ client: 'acme', text: 'Hook badlo' })).json()).orders; assert.deepEqual(rows.map(o => [o.text, o.from, o.status]), [['Hook badlo', 'board', 'new'], ['Kal ki reel: late payment', 'telegram', 'new']]);
+  assert.equal((await team({ method: 'POST', body: JSON.stringify({ id: rows[0].id, status: 'done', note: 'ok' }) })).status, 200); assert.equal((await team({ method: 'POST', body: JSON.stringify({ id: '../../x', status: 'done' }) })).status, 404); assert.deepEqual(await todo(), ['Kal ki reel: late payment']); rows = (await (await box()).json()).orders; assert.deepEqual([rows[0].status, rows[0].note], ['done', 'ok']);
+  const keep = (o, k = KEY) => go('/api/keep?client=acme&n=1', { headers: { Authorization: 'Bearer ' + k }, ...o }); assert.equal((await keep({}, 'no')).status, 401); assert.equal((await keep()).status, 404); await keep({ method: 'POST', body: Buffer.from([0, 255, 7]) }); assert.deepEqual([...Buffer.from(await (await keep()).arrayBuffer())], [0, 255, 7]);
 }
 
 /* the meeting room: only for who is signed in, private notes never reach a guest or the board page, wishes are written down */

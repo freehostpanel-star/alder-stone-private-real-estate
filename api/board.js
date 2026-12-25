@@ -1,6 +1,6 @@
 // The online board. One password-protected page; the engine posts the run here and the page reads it every second or two.
 // Needs: BOARD_PASSWORD (to watch), BOARD_KEY (for the engine to send), and storage connected in Vercel: Upstash Redis (better) or a private Blob store.
-const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), meeting = require('./_meeting.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), gift = require('./_gift.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
+const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), meeting = require('./_meeting.js'), orders = require('./_orders.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), gift = require('./_gift.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
 const { waitUntil } = require('@vercel/functions');
 const KEEP = { 'Cache-Control': 'private, max-age=604800' }, DAYS = 30, MAX = 700000, SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const env = () => ({ pass: process.env.BOARD_PASSWORD || '', key: process.env.BOARD_KEY || '' });
@@ -123,6 +123,11 @@ module.exports = async (req, res) => {
       const u = await body(req); try { if (!await tg.hook(u, req.headers['x-telegram-bot-api-secret-token'], same)) return json(401, { error: 'no' }); } catch (e) { console.error('hook:', e.message); }
       return json(200, { ok: true });                                        // always 200, or Telegram repeats the same tap
     }
+    if (p === '/api/orders/team' || p === '/api/keep') {                       // the engine: fetches what the owner asked for, and keeps a copy of the client's own files
+      if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' }); const c = u.searchParams.get('client') || '', n = +(u.searchParams.get('n') || 0); if (!SLUG.test(c) || !(n >= 0 && n < 12)) return json(400, { error: 'bad request' });
+      if (p === '/api/keep') { if (req.method === 'POST') { await store.writeBytes(`keep/${c}/${n}`, await bytes(req)); return json(200, { ok: true }); } const b = await store.readBytes(`keep/${c}/${n}`); return b ? send(200, 'application/octet-stream', b) : json(404, { error: 'nothing kept' }); }
+      if (req.method !== 'POST') return json(200, { orders: await orders.waiting(c) }); const d = await body(req) || {}, r = await orders.mark(c, d.id, d.status, d.note); return json(r.error ? 404 : 200, r);
+    }
     if (p === '/api/due') {                                                  // posts only what the owner already approved for a time that has come
       const h = req.headers.authorization || ''; if (!same(h, 'Bearer ' + E.key) && !(process.env.CRON_SECRET && same(h, 'Bearer ' + process.env.CRON_SECRET))) return json(401, { error: 'wrong key' });
       return json(200, { posted: await tg.due() });
@@ -159,6 +164,11 @@ module.exports = async (req, res) => {
       return send(303, 'text/plain', '', { Location: '/', 'Set-Cookie': `board=${sign(until)}; Path=/; Max-Age=${DAYS * 86400}; HttpOnly; Secure; SameSite=Lax` });
     }
     if (!signedIn(req)) return p === '/api/state' ? json(401, { error: 'signed out' }) : send(p === '/' ? 200 : 404, 'text/html', login());
+    if (p === '/orders.js') return send(200, 'text/javascript', html('orders.js'));
+    if (p === '/api/orders') {
+      const d = req.method === 'POST' ? await body(req) || {} : null, c = d ? String(d.client || '') : u.searchParams.get('client') || ''; if (!SLUG.test(c) || !Object.keys(await store.versions()).includes(c)) return json(404, { error: 'no such client' });
+      if (d) { const r = await orders.add(c, d.text, 'board'); if (r.error) return json(400, r); } return json(200, { orders: await orders.shown(c) });
+    }
     if (p === '/studio.js') return send(200, 'text/javascript', html('studio.js'));
     if (p === '/api/clip') { const c = u.searchParams.get('client') || '', b = SLUG.test(c) && await store.loadClip(c); return b ? send(200, 'video/mp4', b, { 'Cache-Control': 'private, max-age=600' }) : send(404, 'text/plain', ''); }
     if (p === '/api/state') {

@@ -80,7 +80,7 @@ def state(slug=None):
            "files": {d: sorted(p.name for p in (c.dir / d).glob(g) if p.is_file()) for d, g in FOLDERS.items()}, "run": None, "page": page(c)}
     views = {p["run"]: p.get("views") for p in posts}; seen = [p.get("views") for p in posts if p.get("views")]
     dirs = sorted(c.runs.glob("*/run.json"), key=lambda p: read_json(p)["created"], reverse=True) if c.runs.exists() else []
-    out["reels"] = [{"title": (read_json(p.parent / "script.json") or {}).get("title", p.parent.name), "cover": f"/cover?client={c.slug}&run={p.parent.name}", "views": views.get(p.parent.name)} for p in dirs if (p.parent / "cover.jpg").exists()][:9]
+    out["reels"] = [{"title": (read_json(p.parent / "script.json") or {}).get("title", p.parent.name), "cover": f"/cover?client={c.slug}&run={p.parent.name}", "views": views.get(p.parent.name), "posted": (read_json(p.parent / "publish.json") or {}).get("status") == "published"} for p in dirs if (p.parent / "cover.jpg").exists()][:9]
     out["totals"] = {k: sum(p.get(k) or 0 for p in posts) for k in ("views", "saved", "shares", "comments")} if posts else None
     if run:
         d = run.data; out["synced"] = dt.datetime.fromtimestamp((run.dir / "run.json").stat().st_mtime, dt.timezone.utc).isoformat()

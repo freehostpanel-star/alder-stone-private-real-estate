@@ -2,7 +2,7 @@
 // The bot token is typed by the owner on /telegram, stored encrypted, and never sent back to anyone. The engine sends a reviewed
 // reel here and later asks what was decided. An onboarded client has their own approver: the owner looks first, then the client decides.
 // The engine checks the decision again itself (approval.py). When posting is on, the last yes also starts _post.js, which has its own locks.
-const crypto = require('crypto'), kv = require('./_store.js'), talk = require('./_talk.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), gift = require('./_gift.js'), { waitUntil } = require('@vercel/functions');
+const crypto = require('crypto'), kv = require('./_store.js'), talk = require('./_talk.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), gift = require('./_gift.js'), orders = require('./_orders.js'), { waitUntil } = require('@vercel/functions');
 const { hex, vault } = require('./_vault.js'), V = vault('telegram'), { seal, open } = V, hookKey = c => V.sign(c.enc);
 const CONFIG = 'telegram/config.json', ask = c => `telegram/ask-${c}.json`, whoFile = c => `telegram/who-${c}.json`, pairFile = c => `telegram/pair-${c}.json`, who = c => kv.readJson(whoFile(c)), part = (c, n) => `telegram/part-${c}-${n}`;
 const clock = t => new Date(t).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }), later = a => !!(a.post_at && Date.parse(a.post_at) > Date.now());
@@ -41,6 +41,8 @@ async function invite(client, name) {
 }
 async function tell(text) { const c = await config(); if (c && c.owner) await call(open(c.enc), 'sendMessage', { chat_id: c.owner.chat, text }); }
 
+/* our own page: the first board that is not a client's */
+async function ours() { const theirs = await kv.names('clients/'); return Object.keys(await kv.versions()).sort().find(x => !theirs.includes(`clients/${x}.json`)) || null; }
 /* taps and messages from Telegram */
 async function hook(u, secret, same) {
   const c = await config(); if (!c || !same(secret || '', hookKey(c))) return false;
@@ -60,9 +62,9 @@ async function hook(u, secret, same) {
     return true;
   }
   const from = q ? q.from.id : m && m.from && m.from.id, chat = q ? q.message && q.message.chat.id : m && m.chat.id;
-  const mine = p => p && p.user === from && p.chat === chat, people = c.owner ? [c.owner, ...await kv.readAll('telegram/who-')] : [];
+  const mine = p => p && p.user === from && p.chat === chat, people = c.owner ? [c.owner, ...await kv.readAll('telegram/who-')] : [], boss = mine(c.owner);
   if (!people.some(mine)) { if (q) await tg('answerCallbackQuery', { callback_query_id: q.id, text: 'Sirf owner approve kar sakta hai.', show_alert: true }); return true; }
-  if (q && (await talk.tap(tg, q, from, chat) || await inbox.tap(tg, q, from, chat) || await gift.tap(tg, q, from, chat))) return true;
+  if (q && (await talk.tap(tg, q, from, chat) || await inbox.tap(tg, q, from, chat) || await gift.tap(tg, q, from, chat) || boss && await orders.tap(tg, await ours(), q, from, chat))) return true;
   const asks = (await kv.readAll('telegram/ask-')).filter(a => (a.user || c.owner.user) === from);
   if (q) {
     const [act, token] = String(q.data || '').split(':'), a = asks.find(x => x.token === token && (x.message_id === q.message.message_id || act === 'po' && x.again === q.message.message_id || ['nw', 'st'].includes(act) && x.plan === q.message.message_id)), say = t => tg('answerCallbackQuery', { callback_query_id: q.id, text: t, show_alert: true });
@@ -88,6 +90,7 @@ async function hook(u, secret, same) {
     if (a.status !== 'pending') { await tg('sendMessage', { chat_id: chat, text: 'Is reel par faisla ho chuka hai.' }); return true; }
     await decide(tg, a, 'changes', from, m.text.slice(0, 1000)); await tg('sendMessage', { chat_id: chat, text: 'Likh liya. Badlaav ke baad naya version yahin aayega.' });
   } else if (m && m.text && await talk.typed(tg, m)) return true;
+  else if (m && boss && m.text && m.text[0] !== '/' && await ours()) await orders.offer(tg, await ours(), m);          // the owner tells the team something
   else if (m) await tg('sendMessage', { chat_id: chat, text: asks.some(x => x.status === 'pending') ? 'Badlaav ke liye video par reply karo, ya Change dabao.' : 'Abhi koi reel approval ke liye nahi hai.' });
   return true;
 }

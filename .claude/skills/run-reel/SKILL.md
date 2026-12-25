@@ -56,6 +56,9 @@ If the client has a `board_url`, the bot runs on the online board and no compute
 ## Changes
 `inbox` shows what the owner wrote. Decide which agent owns it, then follow the fix loop. Every new version needs a new review and a new approval.
 
+## Every night, and orders from the board
+The nightly 3D reel and the hourly look for the owner's messages (`python -m services.orders look`): follow `nightly.md` next to this file.
+
 ## After posting
 When a reel is 48 hours old, run the analyst and mark it: `step ... analyst done`.
 
