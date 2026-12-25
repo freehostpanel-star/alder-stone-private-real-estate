@@ -4,6 +4,15 @@ The owner asked for this on 25 December 2026: one new 3D reel every night, with 
 
 Follow SKILL.md for the order of the agents, the board marks and the fix loop. This page is what is different at night.
 
+## Keep the main chat small
+The owner's plan limit goes mostly into reading the long main chat again at every step. So the main chat only manages, and each piece of work happens in an agent with its own short chat:
+- The agent reads the files, writes, renders tests, looks at pictures and fixes. The main chat never opens the script drafts, film code, logs or single stills. It may look at ONE contact sheet of the draft and one full-size frame.
+- Tell an agent only: client, run, its job, the files to read, and what the owner asked. Everything else is in the client folder. Ask for a report of at most 8 lines.
+- Fixes go back to the SAME agent with SendMessage, all in one message, so it does not have to read everything again.
+- Put commands that belong together into one call. Wait for a render with one background command that ends when the frames are there, or with `send_later`; never look every few minutes.
+- What must be remembered goes into the client folder (`memory/learnings.md`, `brand/editing-style.md`, `context/`), because agents read files, not this chat. When the owner says something in the chat that matters for later reels, write it there the same day.
+- No check is dropped to save usage: the reviewer still sees the draft and the final file.
+
 ## 0. Before
 1. `clients/NAME` missing (new machine)? `BOARD_KEY=... python -m services.keep restore --client NAME --board BOARD_URL`. The key is not in this repo. If you do not have it, stop and tell the owner.
 2. A run is still being made: finish that one, do not start a second.
@@ -20,7 +29,8 @@ Follow SKILL.md for the order of the agents, the board marks and the fix loop. T
 6. Send the owner the short message from SKILL.md with topic, reason and hook. Do not wait for an answer.
 
 ## 2. Draw it in 3D (about 90 minutes)
-- Blender as a Python module: a venv with `bpy==5.3.1`, `numpy`, `pillow` (Python 3.13). The kit is `clients/NAME/brand/film-kit/`: `kit.py` (materials, slabs, lights, camera), `phone.py`, `screens.py`, `tex.py` (pictures with sharp text), `office/` (the best film so far: read it for the method). Copy the kit into a new work folder in the scratchpad. New set, objects, light and camera path every time: never the old scene with other words.
+The `motion` agent does all of this section up to the draft, in its own chat: "3D film, follow section 2 of .claude/skills/run-reel/nightly.md". It starts the draft render detached and reports the folder and the frame count; the main chat waits for it and calls `reviewer`.
+- Blender as a Python module: a venv with `bpy==5.3.1`, `numpy`, `pillow` (Python 3.13). The kit is `clients/NAME/brand/film-kit/`: `kit.py` (materials, slabs, lights, camera), `phone.py`, `screens.py`, `tex.py` (pictures with sharp text), `office/` (the best film so far: read it for the method; `st.sh` test stills, `sheet.py` contact sheet, `jump.py` finds sudden jumps, `words.py` finds words the sound covers, `draft3.sh` a draft, `film_hd.py` full size). The paths in them belong to an old run: change them. Copy the kit into a new work folder in the scratchpad. New set, objects, light and camera path every time: never the old scene with other words.
 - Look: professional, high quality, real materials, no cartoon people. ScaleDen mark somewhere real in the room. A new object or shot every 1 to 2 s, the camera never rests, one strong colour per mood, the claim as a big sign in the first 3 s. Text inside x 60-985 and y 215-1340.
 - Time everything on `timeline.json` word times. `film.json` holds frames, sounds, caption cuts and colours (see the top of `engine/templates/film/template.html`).
 - First 12 to 16 stills at 360x640. Look at every one. Fix.

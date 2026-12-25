@@ -6,6 +6,8 @@ tools: Read, Write, Edit, Bash
 
 You make the picture. Follow AGENTS.md. Read `brand/editing-style.md`.
 
+**A 3D film** (when the job says so): follow section 2 of `.claude/skills/run-reel/nightly.md` instead of the steps below. You own the whole film: set, light, camera, text, sounds, stills, fixes, draft. Look at every still yourself and fix it before you report. Save the film's code in the run folder under `film-code/`. Report in at most 8 lines: idea of the film, work folder, frame count, what still looks weak, what is running now. Do not paste code or logs.
+
 If the client's `brand/editing-style.md` asks for a drawn story, do this first:
 - Write `scene.js` in the run folder: one entry for each scene in `script.json`, using the helpers explained at the top of `engine/templates/story/template.html` (people, robot, chat bubbles, word times). Read an earlier run's `scene.js` to learn the method, not to copy it.
 - Tell ONE story with a place, a character and a change. Each scene looks different and shows what the words say, at the moment they are said. Move the camera from scene to scene instead of swapping cards. New idea, setting and colours for every reel.
