@@ -29,7 +29,7 @@ The owner's plan limit goes mostly into reading the long main chat again at ever
 6. Send the owner the short message from SKILL.md with topic, reason and hook. Do not wait for an answer.
 
 ## 2. Draw it in 3D (about 90 minutes)
-The `motion` agent does all of this section up to the draft, in its own chat: "3D film, follow section 2 of .claude/skills/run-reel/nightly.md". It starts the draft render detached and reports the folder and the frame count; the main chat waits for it and calls `reviewer`.
+The `motion` agent does all of this section up to the draft, in its own chat: "3D film, follow section 2 of .claude/skills/run-reel/nightly.md". It draws the draft too and reports the folder and the frame count; the main chat waits for it and calls `reviewer`.
 - Blender as a Python module: a venv with `bpy==5.3.1`, `numpy`, `pillow` (Python 3.13). The kit is `clients/NAME/brand/film-kit/`: `kit.py` (materials, slabs, lights, camera), `phone.py`, `screens.py`, `tex.py` (pictures with sharp text), `office/` (the best film so far: read it for the method; `st.sh` test stills, `sheet.py` contact sheet, `jump.py` finds sudden jumps, `words.py` finds words the sound covers, `draft3.sh` a draft, `film_hd.py` full size). The paths in them belong to an old run: change them. Copy the kit into a new work folder in the scratchpad. New set, objects, light and camera path every time: never the old scene with other words.
 - Look: professional, high quality, real materials, no cartoon people. ScaleDen mark somewhere real in the room. A new object or shot every 1 to 2 s, the camera never rests, one strong colour per mood, the claim as a big sign in the first 3 s. Text inside x 60-985 and y 215-1340.
 - Time everything on `timeline.json` word times. `film.json` holds frames, sounds, caption cuts and colours (see the top of `engine/templates/film/template.html`).
@@ -38,7 +38,7 @@ The `motion` agent does all of this section up to the draft, in its own chat: "3
 - `reviewer` checks THIS draft. All fixes happen here, at most two rounds. Look for: cut words, things that pass through each other, sudden jumps in size, a clock or date that does not fit the story, words behind objects.
 
 ## 3. Full size, once (about 2.5 hours)
-- 1080x1920, 4 samples, `PF=ACCURATE`, ONE process, all frames. Start it detached (`setsid nohup ... &`), and next to it `python -m engine film --client NAME --run ID --frames '.../f????.png' --total N` for the board. A foreground or background command would be stopped too early.
+- 1080x1920, 4 samples, `PF=ACCURATE`, ONE process, all frames. Start it as a background command of the main chat (run_in_background, timeout 2 hours) and start it again when it ends: finished frames are skipped. NOT with `setsid nohup`: this computer goes to sleep when the chat is idle, and a detached render dies with it (25 Dec: 28 frames, then nothing). In the same way, next to it `python -m engine film --client NAME --run ID --frames '.../f????.png' --total N` for the board. Check after 2 minutes that new frames appear.
 - Look at the first finished frames at full size, then set a wake-up with `send_later` for when it should be done. Do not poll in a loop.
 - Then `video`, `sfx --replan`, `mix`, and the reviewer's last check. A small remark goes along in the message; a real mistake means drawing only those frames again.
 
