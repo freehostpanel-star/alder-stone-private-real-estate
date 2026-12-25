@@ -30,4 +30,4 @@ const readJson = async n => { const b = await readBytes(n); return b ? JSON.pars
 const claim = drive.first;      // true only for the first caller of this name, also when two ask at the same moment
 const readAll = async prefix => (await Promise.all((await names(prefix)).map(readJson))).filter(Boolean);
 async function dropBoard(client) { const all = { ...await versions() }; delete all[client]; await remove([file(client), `clips/${client}.mp4`]); await cache().delete('state:' + client); await cache().delete('clip:' + client); await cache().set('versions', all, { ttl: TTL }); }
-module.exports = { tally: n => drive.tally(n), tallied: n => drive.tallied(n), claim, saveClip, loadClip, readBytes, writeBytes, readJson, writeJson, readAll, remove, names, dropBoard, ready, versions, load, save, tries, forget };
+module.exports = { used: () => drive.used(), tally: n => drive.tally(n), tallied: n => drive.tallied(n), claim, saveClip, loadClip, readBytes, writeBytes, readJson, writeJson, readAll, remove, names, dropBoard, ready, versions, load, save, tries, forget };

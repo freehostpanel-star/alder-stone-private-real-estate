@@ -41,4 +41,6 @@ const pick = f => (...a) => (redis() ? R : B)[f](...a);
 /* a small counter in slots of ten minutes, kept for a day: how many calls we made ourselves. Without Redis there is none. */
 const slot = t => String(Math.floor(t / 6e5)); async function tally(name) { if (redis()) try { const k = `t:${name}:${slot(Date.now())}`; await ask('INCR', k); await ask('EXPIRE', k, 86400); } catch { } }
 async function tallied(name, slots = 7) { if (!redis()) return null; let n = 0; for (let i = 0; i < slots; i++) n += +(await ask('GET', `t:${name}:${slot(Date.now() - i * 6e5)}`)) || 0; return n; }
-module.exports = { tally, tallied, ready, get: pick('get'), put: pick('put'), first: pick('first'), names: pick('names'), del: pick('del') };
+/* how many bytes lie there, because the free plan has a limit. null: not known */
+async function used() { if (!redis()) return null; let at = '0', n = 0; do { const [next, keys] = await ask('SCAN', at, 'COUNT', 1000); at = String(next); for (let i = 0; i < keys.length; i += 40) n += (await Promise.all(keys.slice(i, i + 40).map(k => ask('STRLEN', k).catch(() => 0)))).reduce((a, b) => a + (+b || 0), 0); } while (at !== '0'); return n; }
+module.exports = { used, tally, tallied, ready, get: pick('get'), put: pick('put'), first: pick('first'), names: pick('names'), del: pick('del') };

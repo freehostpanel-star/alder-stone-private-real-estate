@@ -1,6 +1,6 @@
 // The online board. One password-protected page; the engine posts the run here and the page reads it every second or two.
 // Needs: BOARD_PASSWORD (to watch), BOARD_KEY (for the engine to send), and storage connected in Vercel: Upstash Redis (better) or a private Blob store.
-const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), meeting = require('./_meeting.js'), orders = require('./_orders.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), gift = require('./_gift.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
+const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), meeting = require('./_meeting.js'), orders = require('./_orders.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), farm = require('./_farm.js'), gift = require('./_gift.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
 const { waitUntil } = require('@vercel/functions');
 const KEEP = { 'Cache-Control': 'private, max-age=604800' }, DAYS = 30, MAX = 700000, SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const env = () => ({ pass: process.env.BOARD_PASSWORD || '', key: process.env.BOARD_KEY || '' });
@@ -127,6 +127,10 @@ module.exports = async (req, res) => {
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' }); const c = u.searchParams.get('client') || '', n = +(u.searchParams.get('n') || 0); if (!SLUG.test(c) || !(n >= 0 && n < 12)) return json(400, { error: 'bad request' });
       if (p === '/api/keep') { if (req.method === 'POST') { await store.writeBytes(`keep/${c}/${n}`, await bytes(req)); return json(200, { ok: true }); } const b = await store.readBytes(`keep/${c}/${n}`); return b ? send(200, 'application/octet-stream', b) : json(404, { error: 'nothing kept' }); }
       if (req.method !== 'POST') return json(200, { orders: await orders.waiting(c) }); const d = await body(req) || {}, r = await orders.mark(c, d.id, d.status, d.note); return json(r.error ? 404 : 200, r);
+    }
+    if (p === '/api/farm' || p.startsWith('/api/farm/')) {                    // helper computers: a ticket for one film, made with the key
+      const boss = same(req.headers.authorization || '', 'Bearer ' + E.key), [, , , ticket, name] = p.split('/'); if (!ticket) { if (!boss) return json(401, { error: 'wrong key' }); const { code, ...r } = await farm.open(u.searchParams.get('hours'), +u.searchParams.get('bytes')); return json(code, r); }
+      const r = await farm.desk(ticket, name || '', req.method, boss, () => bytes(req)); return r.bytes ? send(200, 'application/octet-stream', r.bytes) : json(r.code, r.names ? { names: r.names } : {});
     }
     if (p === '/api/due') {                                                  // posts only what the owner already approved for a time that has come
       const h = req.headers.authorization || ''; if (!same(h, 'Bearer ' + E.key) && !(process.env.CRON_SECRET && same(h, 'Bearer ' + process.env.CRON_SECRET))) return json(401, { error: 'wrong key' });
