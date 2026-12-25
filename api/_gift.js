@@ -44,16 +44,19 @@ async function sweep(c, tell = async () => { }, all = false) {
   const found = []; for (const m of posts) now[m.id] = m.comments_count;
   try { for (const m of posts.filter(x => seen[x.id] !== x.comments_count)) for (let after = '', n = 0; n < 6; n++) {
     const r = await me.of(m.id + '/comments', { fields: 'id,text,timestamp,username,from,replies{username}', limit: 50, ...(after && { after }) });
-    for (const x of r.data || []) { const by = x.username || (x.from || {}).username || '', at = when(x.timestamp); if (at < p.since || Date.now() - at > 7 * DAY || same(by, acc.username) || !asks(x.text, p.word) || ((x.replies || {}).data || []).some(y => same(y.username, acc.username))) continue; found.push({ id: String(x.id), by }); }
+    for (const x of r.data || []) { const by = x.username || (x.from || {}).username || '', at = when(x.timestamp); if (at < p.since || Date.now() - at > 7 * DAY || same(by, acc.username) || !asks(x.text, p.word) || ((x.replies || {}).data || []).some(y => same(y.username, acc.username))) continue; found.push({ id: String(x.id), by, at }); }
     after = r.paging && r.paging.next && (r.paging.cursors || {}).after; if (!after) break;
   } } catch (e) { if (await rest(e)) return out; throw e; }
+  try { list = (await me('/conversations', { platform: 'instagram', fields: 'id,participants,messages.limit(8){id,created_time,from,message}', limit: 30 })).data || []; } catch (e) { if (await rest(e)) return out; out.chats = cut(e.message, 120); }
+  /* the owner may have written to somebody by hand: whoever has a message from us since their comment gets no second one */
+  const wrote = x => list.some(t => ((t.participants || {}).data || []).some(y => same(y.username, x.by)) && ((t.messages || {}).data || []).some(m => m.from && (same(m.from.username, acc.username) || String(m.from.id) === String(me.user)) && when(m.created_time) >= x.at));
   for (const x of found.slice(0, 40)) {
     const key = once(c, 'one', x.by || x.id); if (!await still()) return out; if (!await kv.claim(key)) continue;                                  // one gift for one person, also after a crash
+    if (x.by && wrote(x)) { out.byHand = (out.byHand || 0) + 1; continue; }
     try { await w.post(w.user + '/messages', { recipient: { comment_id: x.id }, message: { text: p.first } }); out.sent++; } catch (e) { if (await rest(e, key)) return out; await fail(x.by || x.id, e); continue; }
     try { await w.post(x.id + '/replies', { message: p.public[parseInt(once(c, '', x.id).slice(-4), 16) % p.public.length] }); } catch (e) { out.reply = cut(e.message, 120); }                       // it says "look at your messages", so only after the message really went
   }
   if (found.length <= 40) await kv.writeJson(seenFile(c), now);
-  try { list = (await me('/conversations', { platform: 'instagram', fields: 'id,messages.limit(1){id,created_time,from,message}', limit: 30 })).data || []; } catch (e) { if (await rest(e)) return out; out.chats = cut(e.message, 120); }
   for (const t of list) {
     const m = ((t.messages || {}).data || [])[0], f = m && m.from; if (!f || same(f.username, acc.username) || String(f.id) === String(me.user) || when(m.created_time) < p.since || Date.now() - when(m.created_time) > DAY) continue;
     const n = p.next.find(k => asks(m.message, k.word)); if (!n || !await still()) continue; const key = once(c, 'next-' + n.word.toLowerCase(), f.id); if (!await kv.claim(key)) continue;
