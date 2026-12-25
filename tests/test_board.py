@@ -11,6 +11,12 @@ def test_online_board_is_locked_and_live():
     assert r.returncode == 0, r.stderr
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
+def test_storage_keeps_whole_files_and_never_hides_an_outage():
+    r = subprocess.run(["node", "tests/drive.js"], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+
+
 def test_progress_shows_only_while_working(make):
     run = Run.create(make()); run.progress("motion", "too early"); assert "doing" not in run.data["steps"]["motion"]
     run.step("motion", "working"); run.progress("motion", "Drawing frame 5 of 10", 50, log=False)

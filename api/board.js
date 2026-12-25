@@ -1,5 +1,5 @@
 // The online board. One password-protected page; the engine posts the run here and the page reads it every second or two.
-// Needs: BOARD_PASSWORD (to watch), BOARD_KEY (for the engine to send), and a private Blob store connected in Vercel.
+// Needs: BOARD_PASSWORD (to watch), BOARD_KEY (for the engine to send), and storage connected in Vercel: Upstash Redis (better) or a private Blob store.
 const crypto = require('crypto'), fs = require('fs'), path = require('path'), store = require('./_store.js'), tg = require('./_telegram.js'), ig = require('./_instagram.js'), people = require('./_clients.js'), mind = require('./_understand.js'), meeting = require('./_meeting.js'), post = require('./_post.js'), inbox = require('./_inbox.js'), gift = require('./_gift.js'), page = require('./_pages.js'), { login, plain, telegram } = page;
 const { waitUntil } = require('@vercel/functions');
 const KEEP = { 'Cache-Control': 'private, max-age=604800' }, DAYS = 30, MAX = 700000, SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
@@ -39,7 +39,7 @@ module.exports = async (req, res) => {
   };
   const json = (code, o) => send(code, 'application/json', JSON.stringify(o));
   try {
-    const missing = [E.pass.length < 8 && 'BOARD_PASSWORD (8 or more characters)', E.key.length < 16 && 'BOARD_KEY (16 or more characters)', !store.ready() && 'a private Blob store, under Storage'].filter(Boolean);
+    const missing = [E.pass.length < 8 && 'BOARD_PASSWORD (8 or more characters)', E.key.length < 16 && 'BOARD_KEY (16 or more characters)', !store.ready() && 'storage: Upstash Redis or a private Blob store, under Storage'].filter(Boolean);
     if (missing.length) return send(503, 'text/html', plain('Almost ready', `<h1>Almost ready</h1><p>Add these to the project in Vercel, then redeploy:</p><ul>${missing.map(m => `<li>${m}</li>`).join('')}</ul>`));
 
     if (p === '/api/push' && req.method === 'POST') {

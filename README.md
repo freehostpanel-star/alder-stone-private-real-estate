@@ -18,7 +18,7 @@
 ## Every day
 - Make a reel: `/run-reel` in Claude Code
 - Approvals and posting (keep running): `python -m services.telegram_bot`
-- Live board: `python -m services.board`, then open http://127.0.0.1:8765. Online board: `vercel.json` and `api/board.js` deploy it on Vercel. It needs `BOARD_PASSWORD` (to watch), `BOARD_KEY` (to send) and a private Blob store there. Put the same `BOARD_KEY` in the client's `.env` and the address in `settings.json` as `board_url`.
+- Live board: `python -m services.board`, then open http://127.0.0.1:8765. Online board: `vercel.json` and `api/board.js` deploy it on Vercel. It needs `BOARD_PASSWORD` (to watch), `BOARD_KEY` (to send) and storage there: Upstash Redis (free plan is enough) or a private Blob store (its free plan stops after 10,000 reads a month). Put the same `BOARD_KEY` in the client's `.env` and the address in `settings.json` as `board_url`.
 
 ## Going live
 Every client starts in **test mode**: approving posts nothing. When a test reel looks right, set `"publish_mode": "live"` in `clients/NAME/settings.json`. Approved reels are then posted at `post_time`.
