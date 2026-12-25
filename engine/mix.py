@@ -28,6 +28,13 @@ def speech_mask(tl, n):
     return m
 
 
+def hush(spans, n, fade=.12):
+    """1 everywhere, 0 inside the spans (seconds): a film may ask for real silence before its big moment."""
+    t, g = np.arange(n) / SR, np.ones(n)
+    for a, b in spans: g = np.minimum(g, np.clip(np.maximum(a - t, t - b) / fade, 0, 1))
+    return g
+
+
 def make_mix(run):
     spec, tl = read_json(run.path("script.json")), read_json(run.path("timeline.json")); D = tl["duration"]; n = int(round(D * SR))
     track = spec.get("music")
@@ -46,6 +53,7 @@ def make_mix(run):
         voice *= 10 ** ((VOICE_DB - db(voice[mask])) / 20)
     g = duck_curve(tl, n); lvl = OPEN_DB + (MUSIC_DB - OPEN_DB) * g
     mu = mu * 10 ** ((lvl - db(mu)) / 20)[:, None]
+    mu = mu * hush((read_json(run.path("film.json")) or {}).get("hush") or [], n)[:, None]
     x = voice + mu + fx
     margin = db(voice[mask]) - db((mu + fx)[mask]) if voiced else None
     save(run.path("premix.wav"), x / max(1, np.abs(x).max() / .98))

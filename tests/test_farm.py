@@ -75,3 +75,8 @@ def test_the_free_storage_keeps_room_for_posting(desk, tmp_path, monkeypatch):
 def test_colours_come_back_the_same(desk, tmp_path):
     im = Image.new("RGB", (256, 256)); im.putdata([(x // 2 + 40, y // 3 + 60, 150 - x // 4) for y in range(256) for x in range(256)]); f = tmp_path / "f0007.png"; im.save(f); farm.send("https://b/api/farm/T/", "1-0", [f]); farm.collect(C, "T", tmp_path / "to")
     from PIL import ImageStat; a, b = (ImageStat.Stat(Image.open(p).convert("RGB")).mean for p in (f, tmp_path / "to" / "f0007.png")); assert max(abs(x - y) for x, y in zip(a, b)) < .3
+
+
+def test_a_film_may_ask_for_silence():
+    from engine.mix import SR, hush
+    g = hush([[1, 2]], 3 * SR); assert g[int(.5 * SR)] == 1 and g[int(1.5 * SR)] == 0 and g[int(2.5 * SR)] == 1 and 0 < g[int(.95 * SR)] < 1 and (hush([], SR) == 1).all()
