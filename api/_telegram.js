@@ -120,12 +120,18 @@ async function publish(tg, a) {
   if (a.stage === 'client' && r.status === 'published') try { await tell(`${a.client}: reel post ho gayi. ${r.permalink || ''}`); } catch { }
   try { await posted(a, r); } catch (e) { console.error('board:', e.message); } return r;
 }
+const LATE = 3 * 36e5;
 /* reels approved for a later time whose time has come. Safe to call often and by two at once: go() lets only one through, and a failed try waits for a tap */
 async function due() {
   const c = await config(), out = []; if (!c || !c.owner) return out; const tg = (m, d) => call(open(c.enc), m, d);
   for (const a of await kv.readAll('telegram/ask-')) {
     if (a.status !== 'approved' || !a.live || !a.post_at || later(a)) continue;
     const L = await post.ledger(a.client, a.digest); if (L && !['working', 'publishing'].includes(L.status)) continue;
+    if (!L && Date.now() - Date.parse(a.post_at) > LATE) {      // the board was down at that hour: an old yes must not post out of the blue, so ask
+      if (a.missed) continue; a.missed = true; await kv.writeJson(ask(a.client), a);
+      const m = await tg('sendMessage', { chat_id: a.chat, text: `"${a.title}" ${clock(a.post_at)} par post nahi ho payi.\n\nAb post karni ho toh button dabao. Aap khud post kar chuke ho toh kuch mat dabana.`, reply_markup: { inline_keyboard: [[{ text: '⚡ Ab post karo', callback_data: 'po:' + a.token }]] } });
+      a.again = m.message_id; await kv.writeJson(ask(a.client), a); out.push({ client: a.client, run: a.run, status: 'missed', permalink: null }); continue;
+    }
     const r = await publish(tg, a); out.push({ client: a.client, run: a.run, status: r.busy ? 'busy' : r.status, permalink: r.permalink || null });
   } return out;
 }

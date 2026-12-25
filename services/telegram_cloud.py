@@ -17,6 +17,9 @@ from . import instagram
 PART = 3_500_000      # Vercel takes at most 4.5 MB at a time
 
 
+PAUSE = 60      # every look costs about 5 reads, and the free storage plan allows 10,000 a month: never look more often
+
+
 class Cloud:
     def __init__(self, client, http=requests):
         self.http, self.client, self.url = http, client, client.settings.get("board_url", "").rstrip("/") + "/api/telegram/"
@@ -131,14 +134,14 @@ def main():
         while True:
             d = answers(c, cloud)
             if not d["open"] or time.time() > end: break
-            time.sleep(10)
+            time.sleep(PAUSE)
         print("\n".join(f"{r['id']}: {r['answer']}" for r in d["answers"]) or "no answers yet"); print("not answered:", ", ".join(d["waiting"]) or "none"); return 0
     if a.cmd == "send": print("sent to Telegram, message", send(run, cloud, a.at)["message_id"]); return 0
     while True:
         try: d = sync(run, cloud)
         except requests.RequestException: d = None
         if finished(run, d) or a.cmd == "sync" or time.time() > end: break
-        time.sleep(10)
+        time.sleep(PAUSE)
     print(f"{d['status']}" + (f": {d['note']}" if d.get("note") else "") if d else "no answer yet"); return 0
 
 
