@@ -8,6 +8,7 @@ Follow SKILL.md for the order of the agents, the board marks and the fix loop. T
 1. `clients/NAME` missing (new machine)? `BOARD_KEY=... python -m services.keep restore --client NAME --board BOARD_URL`. The key is not in this repo. If you do not have it, stop and tell the owner.
 2. A run is still being made: finish that one, do not start a second.
 3. `python -m services.orders look --client NAME`. An order that names the next reel decides the topic: `taken --id ID`, and write it to `topics.json` with the source "owner's message". `done --id ID` when the reel is in Telegram. An order that says "no reel" is obeyed.
+   The owner may also ask in the daytime for tomorrow's reel "now": make it right away with this same guide and send it when it is ready. That reel IS the next day's reel, so the nightly run then makes no second one. Also make none while a reel for the coming day still waits for the owner's answer: a new one would push it out of Telegram.
 4. `python -m services.meeting notes --client NAME`.
 
 ## 1. Learn, then choose (about 30 minutes)
