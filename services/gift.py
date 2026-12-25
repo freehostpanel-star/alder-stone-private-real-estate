@@ -30,13 +30,14 @@ def board(c, what, d=None, http=requests):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("cmd", choices=["pack", "propose", "status", "listen", "round"]); ap.add_argument("--client"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("cmd", choices=["pack", "propose", "status", "listen", "round", "pause"]); ap.add_argument("--client"); ap.add_argument("--minutes", type=float, default=60); a = ap.parse_args()
     if a.cmd == "pack": return print(pack())
     if not a.client: ap.error("--client is needed")
     c = Client(a.client); d = None
     if a.cmd == "propose":
         d = read_json(c.dir / "inbox" / "gift.json")
         if not d: raise SystemExit("inbox/gift.json is missing")
+    if a.cmd == "pause": d = {"minutes": a.minutes}
     print(json.dumps(board(c, a.cmd, d), ensure_ascii=False))
 
 

@@ -6,8 +6,10 @@ const crypto = require('crypto'), kv = require('./_store.js'), { hex, vault } = 
 const APP = 'instagram/app.json', acct = c => `instagram/acct-${c}.json`, back = host => `https://${host}/instagram/callback`, G = 'https://graph.facebook.com/v27.0/', PUBLISH = 'instagram_content_publish';
 const app = () => kv.readJson(APP), proof = (token, secret) => crypto.createHmac('sha256', secret).update(token).digest('hex');
 
+/* how full Meta's hour is, in percent: it says so with every answer */
+let use = { pct: 0, at: 0 }; const load = () => Date.now() - use.at < 6e5 ? use.pct : 0, note = r => { try { const n = JSON.parse(r.headers.get('x-app-usage')).call_count; if (n >= 0) use = { pct: n, at: Date.now() }; } catch { } return r; };
 async function ask(path, q, token) {
-  let d; try { d = await (await fetch(G + path + '?' + new URLSearchParams(q), token ? { headers: { Authorization: 'Bearer ' + token } } : {})).json(); } catch { throw new Error('Meta did not answer'); }   // the address can hold a key: never repeat it
+  let d; try { d = await note(await fetch(G + path + '?' + new URLSearchParams(q), token ? { headers: { Authorization: 'Bearer ' + token } } : {})).json(); } catch { throw new Error('Meta did not answer'); }   // the address can hold a key: never repeat it
   if (d.error) throw new Error('Meta: ' + String(d.error.message || 'unknown problem').slice(0, 200)); return d;
 }
 /* the owner pastes the Login URL from Meta: it holds the app ID and the configuration ID. Only the app secret is a secret. */
@@ -46,7 +48,7 @@ async function reader(client) {
 /* for what a person said yes to. `answered` on an error means Meta really said no, so nothing happened there */
 async function writer(client, need = PUBLISH) {
   const [r, a] = await Promise.all([get(client), app()]); if (!r || !a || !(r.may || []).includes(need)) return null; const t = V.open(r.enc), p = proof(t, V.open(a.enc));
-  const send = async (url, o) => { let d, h; try { const r = await fetch(url, { method: 'POST', ...o }); h = r.headers; d = await r.json(); } catch { throw new Error('Instagram ne jawab nahi diya.'); } if (d.error || d.success === false) throw Object.assign(new Error('Instagram: ' + String((d.error || {}).error_user_msg || (d.error || {}).message || 'nahi hua').slice(0, 200)), { answered: true, code: [(d.error || {}).code, (d.error || {}).error_subcode].filter(Boolean).join('/'), usage: h && h.get ? ['x-app-usage', 'x-business-use-case-usage'].map(k => h.get(k)).filter(Boolean).join(' ').slice(0, 600) : '' }); return d; };
+  const send = async (url, o) => { let d, h; try { const r = note(await fetch(url, { method: 'POST', ...o })); h = r.headers; d = await r.json(); } catch { throw new Error('Instagram ne jawab nahi diya.'); } if (d.error || d.success === false) throw Object.assign(new Error('Instagram: ' + String((d.error || {}).error_user_msg || (d.error || {}).message || 'nahi hua').slice(0, 200)), { answered: true, code: [(d.error || {}).code, (d.error || {}).error_subcode].filter(Boolean).join('/'), usage: h && h.get ? ['x-app-usage', 'x-business-use-case-usage'].map(k => h.get(k)).filter(Boolean).join(' ').slice(0, 600) : '' }); return d; };
   return { user: r.user, username: r.username, get: (path, q = {}) => ask(path, { ...q, appsecret_proof: p }, t), post: (path, d) => send(G + path, { headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...d, appsecret_proof: p }) }),
     upload: (id, bytes) => send(`https://rupload.facebook.com/ig-api-upload/v27.0/${id}`, { headers: { Authorization: 'OAuth ' + t, offset: '0', file_size: String(bytes.length) }, body: bytes }) };
 }
@@ -69,5 +71,6 @@ async function listen(url, verify) {
   for (const n of await kv.names('instagram/acct-')) { const c = n.slice(15, -5), w = await writer(c, 'instagram_manage_comments'); try { if (w) { await w.post(w.user + '/subscribed_apps', { subscribed_fields: 'comments,messages' }); pages[c] = 'on'; } } catch (e) { pages[c] = String(e.message).slice(0, 200); } }
   return { ok: true, pages };
 }
+const client = async id => { if (!id) return null; for (const n of await kv.names('instagram/acct-')) if (String(((await kv.readJson(n)) || {}).user) === String(id)) return n.slice(15, -5); return null; };          // whose page a knock is about
 const signed = async (raw, sig, same) => { const a = await app(); return !!a && same(sig || '', 'sha256=' + crypto.createHmac('sha256', V.open(a.enc)).update(raw).digest('hex')); };
-module.exports = { listen, signed, reader, writer, app, saveApp, start, whose, finish, get, shown, drop, removed };
+module.exports = { load, client, listen, signed, reader, writer, app, saveApp, start, whose, finish, get, shown, drop, removed };

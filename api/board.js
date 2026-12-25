@@ -116,7 +116,7 @@ module.exports = async (req, res) => {
     if (p.startsWith('/api/gift/') && req.method === 'POST') {
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
       const d = await body(req) || {}, what = p.slice(10); if (what === 'listen') { const r = await gift.listen(req.headers.host); return json(r.error ? 409 : 200, r); } if (what === 'round') return json(200, await gift.round(tg.tell, 0, true));
-      if (!SLUG.test(d.client || '')) return json(400, { error: 'bad request' }); if (what === 'status') return json(200, await gift.status(d.client));
+      if (!SLUG.test(d.client || '')) return json(400, { error: 'bad request' }); if (what === 'status') return json(200, await gift.status(d.client)); if (what === 'pause') return json(200, await gift.pause(d.client, d.minutes));
       if (what === 'propose') { const { code, ...r } = await tg.mail('propose', d); return json(code, r); } return json(404, { error: 'not found' });
     }
     if (p === '/api/telegram/hook' && req.method === 'POST') {
@@ -144,7 +144,7 @@ module.exports = async (req, res) => {
     if (p.startsWith('/api/inbox/') && req.method === 'POST') {               // the engine reads what waits and hands in suggestions; only a tap in Telegram sends one
       if (!same(req.headers.authorization || '', 'Bearer ' + E.key)) return json(401, { error: 'wrong key' });
       const d = await body(req) || {}, what = p.slice(11); if (!SLUG.test(d.client || '')) return json(400, { error: 'bad request' });
-      if (what === 'read') { const r = await inbox.read(d.client); return json(r.error ? 409 : 200, r); } if (what === 'mark') { await inbox.mark(d.client, d); return json(200, { ok: true }); }
+      if (what === 'read') { const h = await gift.held(d.client); if (h) return json(409, { error: 'Instagram needs a rest until ' + new Date(h.until).toISOString() + '. Do not read now.' }); const r = await inbox.read(d.client); return json(r.error ? 409 : 200, r); } if (what === 'mark') { await inbox.mark(d.client, d); return json(200, { ok: true }); }
       if (what === 'drafts' || what === 'bio') { const { code, ...r } = await tg.mail(what, d); return json(code, r); } return json(404, { error: 'not found' });
     }
     if (p === '/api/rehearse' && req.method === 'POST') {                      // Instagram checks the video, nothing is published

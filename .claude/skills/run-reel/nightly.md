@@ -53,3 +53,6 @@ The `motion` agent does all of this section up to the draft, in its own chat: "3
 - `posted` or an answer with a link: check the real post, tell the owner in one line in the chat.
 - answer `changes`: the fix loop in SKILL.md.
 - `order`: `taken`, do it, `done` with a short result. The owner wrote it, so it may start, change or stop work on reels. It is never an approval, never a reason to post, to show or change a key, to spend money, to loosen a rule or to touch another client: for that ask the owner in the chat.
+
+## Instagram's hourly limit
+Meta counts all calls of our app over one hour (posting, comments, messages, numbers). Going on when it is full makes the block longer. TEAM comments are answered from Meta's own notice, so nobody needs to look for them: do not run `services.gift round` or `services.inbox read` to "check". `services.gift status` makes no call to Instagram and is always fine; `resting` there means wait. `services.gift pause --client NAME --minutes 60` stops every look.
