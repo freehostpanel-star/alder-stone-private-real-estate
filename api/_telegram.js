@@ -188,6 +188,12 @@ async function send(d) {
   if (old && old.status === 'pending') try { await call(open(c.enc), 'editMessageReplyMarkup', { chat_id: old.chat, message_id: old.message_id }); } catch {}
   await kv.remove(names); return { code: 200, message_id: m.message_id };
 }
+/* an unfinished video, only to look at: no buttons, and the reel that waits or is approved is not touched */
+async function draft(client, text, video) {
+  const c = await config(); if (!c || !c.owner) return { code: 409, error: 'Telegram is not connected yet' }; if (!SLUG.test(client || '') || !video.length) return { code: 400, error: 'bad request' };
+  const f = new FormData(); f.set('chat_id', String(c.owner.chat)); f.set('caption', ('DRAFT, sirf dekhne ke liye. Isse kuch post nahi hoga.\n\n' + String(text || '')).slice(0, 960)); f.set('supports_streaming', 'true'); f.set('width', '720'); f.set('height', '1280'); f.set('video', new Blob([video], { type: 'video/mp4' }), 'draft.mp4');
+  return { code: 200, message_id: (await call(open(c.enc), 'sendVideo', f)).message_id };
+}
 /* updates and questions go to the person who decides for this client: their own approver, or us for our own page */
 async function speak(what, d) {
   const c = await config(); if (!c || !c.owner) return { code: 409, error: 'Telegram is not connected yet' }; if (!SLUG.test(d.client || '')) return { code: 400, error: 'bad request' };
@@ -202,4 +208,4 @@ async function status(client) {
   const person = p => p ? { user: String(p.user), chat: String(p.chat), name: p.name } : null, owner = c && c.owner, final = theirs ? w : owner;
   return { connected: !!(owner && final), bot: c && c.bot, approver: owner ? person(final) : null, owner: person(owner), decision: c && a ? { run: a.run, token: a.token, status: a.status, stage: a.stage || null, by: a.by, note: a.note, post_at: a.post_at || null, post: a.status === 'approved' && a.live ? await post.ledger(client, a.digest) : null } : null };
 }
-module.exports = { due, setup, hook, upload, send, speak, mail, part, answers: c => SLUG.test(c || '') ? talk.answers(c) : null, status, config, invite, tell, who };
+module.exports = { due, setup, hook, upload, send, draft, speak, mail, part, answers: c => SLUG.test(c || '') ? talk.answers(c) : null, status, config, invite, tell, who };
