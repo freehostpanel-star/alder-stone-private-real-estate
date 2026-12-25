@@ -19,8 +19,9 @@ import time
 import requests
 
 PIECE = 2_900_000
-QUALITY = ["-c:v", "libx264", "-preset", "medium", "-crf", "12", "-pix_fmt", "yuv420p"]          # finer than the reel itself, which is written once more with its captions
+QUALITY = ["-c:v", "libx264", "-preset", "medium", "-crf", "14", "-pix_fmt", "yuv420p"]          # finer than the reel itself, which is written once more with its captions
 CHUNK, PAUSE = 60, 10
+SCENE_MB, MONTH_MB = 20, 6000          # the free storage moves 10 GB a month, and approvals and posting need it too
 chunks = lambda x: [x[i:i + CHUNK] for i in range(0, len(x), CHUNK)]
 
 
@@ -58,11 +59,14 @@ def lay(c, scene, parts, skip=(), hours=6):
             if p.is_file() and not p.is_symlink() and rel.parts[0] not in skip and not any(x.startswith((".env", "__pycache__")) for x in rel.parts) and p.suffix != ".log":
                 small = lighter(p); i = t.gettarinfo(p, arcname=str(rel)); i.size = len(small); t.addfile(i, io.BytesIO(small))
     data = b.getvalue(); cut = [data[i:i + PIECE] for i in range(0, len(data), PIECE)]
-    if len(cut) > 60: raise SystemExit(f"the scene is too big: {len(data) / 1e6:.0f} MB")
+    if len(data) > SCENE_MB * 1e6: raise SystemExit(f"the scene is too big: {len(data) / 1e6:.0f} MB, at most {SCENE_MB}. Leave out what the film does not use, and save photo-like pictures as JPEG")
+    away, n = len(parts) - 1, sum(map(len, parts[1:])); trip = (len(data) * (away + 1) + n * 36_000 * 2) * 4 / 3 / 1e6; book = c.dir / "memory" / "farm.json"; seen = json.loads(book.read_text()) if book.exists() else {}; month = time.strftime("%Y-%m"); total = seen.get(month, 0) + trip
+    if total > MONTH_MB: raise SystemExit(f"this month's share of the storage is used ({seen.get(month, 0):.0f} MB). Draw on this computer alone")
     t = call("POST", f"{url}/api/farm?hours={hours}&bytes={len(data)}", key).json(); at = f"{url}/api/farm/{t['ticket']}/"
     for i, x in enumerate(cut): call("POST", f"{at}in-{i}", key, data=x)
     call("POST", at + "job", key, data=json.dumps({"pieces": len(cut), "sha256": hashlib.sha256(data).hexdigest(), "parts": parts}).encode())
-    return {"ticket": t["ticket"], "mb": round(len(data) / 1e6, 1), "used_before_mb": round((t.get("used") or 0) / 1e6)}
+    book.parent.mkdir(parents=True, exist_ok=True); book.write_text(json.dumps({**seen, month: round(total)}))
+    return {"ticket": t["ticket"], "travels_mb": round(trip), "month_mb": round(total), "mb": round(len(data) / 1e6, 1), "used_before_mb": round((t.get("used") or 0) / 1e6)}
 
 
 def python():

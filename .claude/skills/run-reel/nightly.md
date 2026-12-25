@@ -37,8 +37,17 @@ The `motion` agent does all of this section up to the draft, in its own chat: "3
 - Then a draft of the whole film: 360x640, 4 samples, every second frame doubled, two processes. Lay voice, sound and music on it.
 - `reviewer` checks THIS draft. All fixes happen here, at most two rounds. Look for: cut words, things that pass through each other, sudden jumps in size, a clock or date that does not fit the story, words behind objects.
 
-## 3. Full size, once (about 2.5 hours)
-- 1080x1920, 4 samples, `PF=ACCURATE`, ONE process, all frames. Start it as a background command of the main chat (run_in_background, timeout 2 hours) and start it again when it ends: finished frames are skipped. NOT with `setsid nohup`: this computer goes to sleep when the chat is idle, and a detached render dies with it (25 Dec: 28 frames, then nothing). In the same way, next to it `python -m engine film --client NAME --run ID --frames '.../f????.png' --total N` for the board. Check after 2 minutes that new frames appear.
+## 3. Full size, once (about 1.5 hours with helpers, 4 to 5 alone)
+Rohan alone makes the scene, so the look stays one. Only the drawing of the frames is shared out. The owner said yes to three helper computers on 26 December 2026.
+1. The work folder must hold everything the film needs, with paths relative to `film.py`, and `film.py` must take the same arguments and `LIST`, `PF` as the kit's `film_hd.py`. At most 20 MB: photo-like pictures as JPEG, no old frames.
+2. `python -m services.farm lay --client NAME --scene DIR --total N --computers 4 --skip "hd,dr,st"` prints a ticket. It refuses when the scene is too big or this month's share of the storage is used: then draw alone, see below.
+3. Three times `create_session`, titles "Reel helper 1/2/3", model haiku, effort low, tag reel-helper, `source_url` this repo, `source_revision` the working branch (push first). The prompt: "You are a render helper: this computer only draws 3D frames for a reel. Run exactly this one command from the repository root with the Bash tool, with run_in_background true and timeout 7200000: `python -m services.farm draw --board BOARD_URL --ticket T --part 1` (2, 3). Then end your turn. You are woken when it ends. If its time limit stopped it, start the same command again: finished frames are kept. When it has finished, reply with the last line it printed, or its last error lines, and stop. If a Python module named requests is missing, run pip install -q requests once and start again. Do nothing else: no project files, no commit, no push, no other sessions."
+4. Background command of the main chat (timeout 2 hours, start it again if it ends early): `python -m services.farm lead --client NAME --ticket T --scene DIR --to DIR/hd --blender PYTHON_WITH_BPY`. It draws part 0, takes in what the helpers send every 60 frames, and draws the rest itself when nothing came for 20 minutes. So a lost helper costs time, never the reel.
+5. When all frames are there: `python -m services.farm close --client NAME --ticket T`, `archive_session` for the three helpers, and look at the frames on both sides of each join.
+
+Alone: 1080x1920, 4 samples, `PF=ACCURATE`, ONE process, all frames, as a background command of the main chat (timeout 2 hours), started again when it ends: finished frames are skipped.
+
+Both ways: NOT with `setsid nohup`: this computer goes to sleep when the chat is idle, and a detached render dies with it (25 Dec: 28 frames, then nothing). In the same way, next to it `python -m engine film --client NAME --run ID --frames '.../f????.png' --total N` for the board. Check after 2 minutes that new frames appear.
 - Look at the first finished frames at full size, then set a wake-up with `send_later` for when it should be done. Do not poll in a loop.
 - Then `video`, `sfx --replan`, `mix`, and the reviewer's last check. A small remark goes along in the message; a real mistake means drawing only those frames again.
 

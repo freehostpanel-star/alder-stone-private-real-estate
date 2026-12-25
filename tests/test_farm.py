@@ -32,7 +32,7 @@ def desk(monkeypatch, tmp_path):
         elif not name: assert key; return R(j={"names": list(F)})
         else: assert key or not name.startswith("out"); return R(F[name])
         return R()
-    monkeypatch.setattr(farm, "call", call); monkeypatch.setattr(farm, "python", lambda: sys.executable); monkeypatch.setattr(farm, "PAUSE", .05); monkeypatch.setattr(farm, "CHUNK", 4); monkeypatch.setattr(farm.tempfile, "gettempdir", lambda: str(tmp_path)); return F
+    monkeypatch.setattr(farm, "call", call); monkeypatch.setattr(farm, "python", lambda: sys.executable); monkeypatch.setattr(farm, "PAUSE", .05); monkeypatch.setattr(farm, "CHUNK", 4); monkeypatch.setattr(farm.tempfile, "gettempdir", lambda: str(tmp_path)); monkeypatch.setattr(C, "dir", tmp_path / "client", raising=False); return F
 
 
 class C: settings = {"board_url": "https://b"}; secret = staticmethod(lambda *a: "k")
@@ -63,3 +63,10 @@ def test_a_broken_scene_stops_with_words(desk, tmp_path):
     d = scene(tmp_path); (d / "film.py").write_text("raise SystemExit('no light')"); farm.lay(C, d, [[0], [1]], ("hd",))
     with pytest.raises(SystemExit, match="no light"): farm.draw("https://b", "T", 1)
     with pytest.raises(SystemExit, match="lead.log"): farm.lead(C, "T", d, tmp_path / "to", sys.executable)
+
+
+def test_the_free_storage_keeps_room_for_posting(desk, tmp_path, monkeypatch):
+    d = scene(tmp_path); r = farm.lay(C, d, [[0], list(range(1, 1000))], ("hd",)); assert r["month_mb"] >= 90; monkeypatch.setattr(farm, "MONTH_MB", r["month_mb"] + 5)
+    with pytest.raises(SystemExit, match="alone"): farm.lay(C, d, [[0], list(range(1, 1000))], ("hd",))
+    monkeypatch.setattr(farm, "SCENE_MB", .01)
+    with pytest.raises(SystemExit, match="too big"): farm.lay(C, d, [[0], [1]], ("hd",))
