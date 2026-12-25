@@ -40,3 +40,12 @@ def test_monitor_catches_missing_unsourced_and_out_of_order(make):
 def test_monitor_sees_a_video_changed_after_review(reviewed):
     run = reviewed(); assert monitor.inspect(run, "reviewer")[0]
     run.path("final.mp4").write_bytes(b"other"); assert monitor.inspect(run, "reviewer") == (False, "the video changed after the review")
+
+
+def test_sound_on_a_draft_is_not_called_a_wrong_order(make):
+    """The draft gets sound, then the picture is made again in full size. Without a draft it stays a problem."""
+    run = Run.create(make(), "x"); write_json(run.path("timeline.json"), {}); run.path("sfx.wav").write_bytes(b"x"); write_json(run.path("cues.json"), {"cues": [1]})
+    for s in ("strategist", "researcher", "competitor", "validator", "script-writer", "voiceover"): run.step(s, "skipped", "test")
+    run.step("motion", "working"); ok, text = run.step("sfx", "done"); assert not ok and "order is wrong" in text
+    run.path("reel.mp4").write_bytes(b"x"); ok, text = run.step("sfx", "done"); assert ok and "on the draft" in text and "Rohan" in text
+    run.step("motion", "failed", "stopped"); run.step("sfx", "done"); assert not run.data["monitor"]["checks"]["sfx"]["ok"]

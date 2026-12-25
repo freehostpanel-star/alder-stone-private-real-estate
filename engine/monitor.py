@@ -70,7 +70,10 @@ def check(run, sid):
     except Exception as e: ok, text = False, f"could not check it ({type(e).__name__})"
     st = run.data["steps"]; i = IDS.index(sid)
     late = [x for x in IDS[:i] if st[x]["status"] not in ("done", "skipped")]
-    if ok and late: ok, text = False, f"finished before {NAMES[late[0]]}, so the order is wrong"
+    made = dict((x, f) for x, _, f in STEPS)
+    if ok and late and st[late[0]]["status"] == "working" and run.path(made[late[0]]).exists():      # a draft exists and is being made again in full size
+        text = f"on the draft. Again when {TEAM[late[0]]['name']} is done"
+    elif ok and late: ok, text = False, f"finished before {NAMES[late[0]]}, so the order is wrong"
     m = run.data.get("monitor") or {"checks": {}}
     m["checks"] = {k: v for k, v in m["checks"].items() if IDS.index(k) < i}; m["checks"][sid] = {"ok": ok, "text": text[:140]}
     run.update(monitor={**m, "last": sid, "at": now()})
