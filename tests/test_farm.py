@@ -59,6 +59,11 @@ def test_the_main_computer_draws_what_never_comes(desk, tmp_path):
     d = scene(tmp_path); farm.lay(C, d, [[0, 1], list(range(2, 30))], ("hd",)); assert "all 30" in farm.lead(C, "T", d, tmp_path / "to", sys.executable, quiet=0); assert len(list((tmp_path / "to").glob("*.png"))) == 30
 
 
+def test_a_blocked_helpers_part_is_drawn_here_at_once(desk, tmp_path):
+    d = scene(tmp_path); farm.lay(C, d, [[0, 1], [2, 3], [4, 5]], ("hd",)); t = threading.Thread(target=farm.draw, args=("https://b", "T", 1)); t.start()
+    assert "all 6" in farm.lead(C, "T", d, tmp_path / "to", sys.executable, quiet=999, mine=(0, 2)); assert len(list((tmp_path / "to").glob("*.png"))) == 6
+
+
 def test_a_broken_scene_stops_with_words(desk, tmp_path):
     d = scene(tmp_path); (d / "film.py").write_text("raise SystemExit('no light')"); farm.lay(C, d, [[0], [1]], ("hd",))
     with pytest.raises(SystemExit, match="no light"): farm.draw("https://b", "T", 1)

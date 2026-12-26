@@ -133,9 +133,9 @@ def collect(c, ticket, to):
     return new
 
 
-def lead(c, ticket, scene, to, py, quiet=20):
+def lead(c, ticket, scene, to, py, quiet=20, mine=(0,)):
     """The main computer: draws part 0, takes what the helpers bring, and draws the rest itself when nothing came for `quiet` minutes.
-    Can be started again after a stop; what is there stays."""
+    `mine`: more parts to draw here at once, when it is known that a helper will not. Can be started again after a stop; what is there stays."""
     scene, to = pathlib.Path(scene), pathlib.Path(to).resolve(); parts = call("GET", f"{c.settings['board_url'].rstrip('/')}/api/farm/{ticket}/job").json()["parts"]; to.mkdir(parents=True, exist_ok=True)
     need = [f for p in parts for f in p]; left = lambda x: [f for f in x if not (to / f"f{f:04d}.png").exists()]; proc, last, tries, own = None, time.time(), 0, 0
     while left(need):
@@ -143,7 +143,7 @@ def lead(c, ticket, scene, to, py, quiet=20):
             if collect(c, ticket, to): last = time.time()
         except (SystemExit, requests.RequestException, subprocess.CalledProcessError) as e: print("helpers:", e, flush=True)          # never a reason to stop drawing here
         if proc is None or proc.poll() is not None:
-            todo = left(parts[0]) or (left(need)[-12:] if time.time() - last > quiet * 60 else []); now = len(left(need)); tries = tries + 1 if todo and proc and now == own else 0; own = now
+            todo = next((x for x in (left(parts[i]) for i in mine) if x), []) or (left(need)[-12:] if time.time() - last > quiet * 60 else []); now = len(left(need)); tries = tries + 1 if todo and proc and now == own else 0; own = now
             if tries > 3: raise SystemExit("not all frames were drawn, see lead.log")
             if todo: print(f"{len(need) - now} of {len(need)}, drawing {len(todo)} here", flush=True); proc = start(py, scene, to, todo, "lead", scene / "lead.log")
         time.sleep(PAUSE)
@@ -155,7 +155,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("cmd", choices=["lay", "draw", "lead", "close"])
     for x in ("client", "scene", "frames", "skip", "board", "ticket", "to", "blender"): ap.add_argument("--" + x, default="")
     for x, n in (("part", 1), ("total", 0), ("computers", 4)): ap.add_argument("--" + x, type=int, default=n)
-    ap.add_argument("--hours", type=float, default=6); a = ap.parse_args()
+    ap.add_argument("--hours", type=float, default=6); ap.add_argument("--mine", default="0", help="parts this computer draws, such as 0,2"); a = ap.parse_args()
     if a.cmd == "draw": print(draw(a.board, a.ticket, a.part)); return 0
     from engine.config import Client
     c = Client(a.client)
@@ -164,7 +164,7 @@ def main():
         if not all(parts): raise SystemExit("--total or --frames is missing")
         print(json.dumps({**lay(c, a.scene, parts, a.skip.split(","), a.hours), "parts": [f"{p[0]}-{p[-1]}" for p in parts]})); return 0
     if a.cmd == "close": call("DELETE", f"{c.settings['board_url'].rstrip('/')}/api/farm/{a.ticket}", c.secret("BOARD_KEY", True)); print("closed"); return 0
-    print(lead(c, a.ticket, a.scene, a.to, a.blender or python())); return 0
+    print(lead(c, a.ticket, a.scene, a.to, a.blender or python(), mine=[int(x) for x in a.mine.split(",")])); return 0
 
 
 if __name__ == "__main__": sys.exit(main())
