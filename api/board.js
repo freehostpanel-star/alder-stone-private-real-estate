@@ -143,7 +143,7 @@ module.exports = async (req, res) => {
       if (p === '/api/telegram/send' && req.method === 'POST') { const { code, ...r } = await tg.send(await body(req)); return json(code, r); }
       if ((p === '/api/telegram/note' || p === '/api/telegram/ask') && req.method === 'POST') { const { code, ...r } = await tg.speak(p.slice(14), await body(req)); return json(code, r); }
       if (p === '/api/telegram/answers') { const a = await tg.answers(u.searchParams.get('client')); return a ? json(200, a) : json(404, { error: 'no such client' }); }
-      if (p === '/api/telegram/status') return json(200, await tg.status(u.searchParams.get('client')));
+      if (p === '/api/telegram/status') return json(200, await tg.status(u.searchParams.get('client'), u.searchParams.get('run')));
       return json(404, { error: 'not found' });
     }
     if (p.startsWith('/api/inbox/') && req.method === 'POST') {               // the engine reads what waits and hands in suggestions; only a tap in Telegram sends one

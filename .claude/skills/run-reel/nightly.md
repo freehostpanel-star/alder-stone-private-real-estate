@@ -35,7 +35,7 @@ The `motion` agent does all of this section up to the draft, in its own chat: "3
 - Time everything on `timeline.json` word times. `film.json` holds frames, sounds, caption cuts and colours (see the top of `engine/templates/film/template.html`).
 - First 12 to 16 stills at 360x640. Look at every one. Fix.
 - Then a draft of the whole film: 360x640, 4 samples, every second frame doubled, two processes. Lay voice, sound and music on it.
-- Owner wants to see the draft: `python -m services.telegram_cloud draft --client NAME --run ID --text "..."`. It has no buttons. Never use `send` for it, and never `send` a second reel while an approved one still waits for its posting time: `send` takes its place and the approved one would not be posted.
+- Owner wants to see the draft: `python -m services.telegram_cloud draft --client NAME --run ID --text "..."`. It has no buttons. Never use `send` for it, and never `send` a second reel while an approved one still waits for its posting time: `send` takes its place and the approved one would not be posted. Add `--beside` when both must stay: each keeps its own film, buttons and posting time.
 - `reviewer` checks THIS draft. All fixes happen here, at most two rounds. Look for: cut words, things that pass through each other, sudden jumps in size, a clock or date that does not fit the story, words behind objects.
 
 ## 3. Full size, once (about 1.5 hours with helpers, 4 to 5 alone)

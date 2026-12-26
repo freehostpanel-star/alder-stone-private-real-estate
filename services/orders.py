@@ -19,9 +19,10 @@ def call(c, cloud, method, path, **k):
 
 def look(c, cloud):
     out = [{"posted": x} for x in call(c, cloud, "POST", "/api/due", timeout=290)["posted"]]
-    d = cloud(f"status?client={c.slug}").get("decision")
-    if d and (c.runs / d["run"] / "approval.json").exists():
-        run = Run(c, d["run"]); state = lambda: ((read_json(run.path("approval.json")) or {}).get("status"), run.data["steps"]["publisher"]["status"]); old = state(); a = sync(run, cloud); run = Run(c, d["run"])
+    st = cloud(f"status?client={c.slug}")
+    for name in st.get("runs") or ([st["decision"]["run"]] if st.get("decision") else []):          # more than one reel may wait side by side
+        if not (c.runs / name / "approval.json").exists(): continue
+        run = Run(c, name); state = lambda: ((read_json(run.path("approval.json")) or {}).get("status"), run.data["steps"]["publisher"]["status"]); old = state(); a = sync(run, cloud); run = Run(c, name)
         if state() != old: out.append({"reel": run.id, "answer": a["status"], "note": a.get("note") or "", "publisher": run.data["steps"]["publisher"]["status"], "link": (read_json(run.path("publish.json")) or {}).get("permalink")})
     return out + [{"order": o} for o in call(c, cloud, "GET", f"/api/orders/team?client={c.slug}")["orders"]]
 

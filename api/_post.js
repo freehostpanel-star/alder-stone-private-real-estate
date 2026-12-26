@@ -1,13 +1,14 @@
 // Posts one approved reel to Instagram, after the tap in Telegram. Three locks: the yes must come from the one person who decides for this
 // client, it must be for exactly this video and caption (checksum), and the same reel can never go out twice.
 const crypto = require('crypto'), kv = require('./_store.js'), ig = require('./_instagram.js');
-const film = c => `post/${c}.mp4`, dir = c => `post/${c}/`, book = (c, d) => `${dir(c)}${d.slice(0, 24)}.json`, STALE = 6 * 60e3, rest = ms => new Promise(r => setTimeout(r, ms));
+const film = (c, d) => d ? `post/${c}.${d.slice(0, 24)}.mp4` : `post/${c}.mp4`,          // one file per reel, so two approved reels can wait side by side
+  dir = c => `post/${c}/`, book = (c, d) => `${dir(c)}${d.slice(0, 24)}.json`, STALE = 6 * 60e3, rest = ms => new Promise(r => setTimeout(r, ms));
 /* only when Meta said "the hour is full": then nothing was posted, so the same yes is tried again later, for three hours */
 const AGAIN = 3.25 * 36e5, GAP = 40 * 6e4, waits = L => !!L && L.status === 'failed' && !!L.limited && Date.now() - L.limited < AGAIN, retry = L => waits(L) && Date.now() - L.at >= GAP;
 const digest = (video, caption) => crypto.createHash('sha256').update(video).update('\0' + caption).digest('hex');
 
 /* the exact file waits here from the moment it is sent for approval until it is posted or refused */
-const hold = (c, video) => kv.writeBytes(film(c), video, 'video/mp4'), free = c => kv.remove([film(c)]).catch(() => { });
+const hold = (c, d, video) => kv.writeBytes(film(c, d), video, 'video/mp4'), free = (c, d) => kv.remove([film(c, d)]).catch(() => { });
 const ledger = async (c, d) => /^[0-9a-f]{64}$/.test(d || '') ? kv.readJson(book(c, d)) : null;
 
 async function load(api, video, caption, step) {
@@ -32,14 +33,14 @@ async function go(c, a, person) {
   const n = L.n + 1; if (!await kv.claim(`${dir(c)}${a.digest.slice(0, 24)}.try${n}`)) return { ...L, busy: true };                   // only one of two quick taps gets this
   const was = L.status, save = async x => { L = { ...L, ...x, at: Date.now() }; await kv.writeJson(book(c, a.digest), L); }, done = async (api, id) => {
     let link = null, media = id; try { if (!media) media = ((await api.get(api.user + '/media', { fields: 'id,caption', limit: 10 })).data || []).find(m => (m.caption || '').trim() === a.caption.trim())?.id; if (media) link = (await api.get(media, { fields: 'permalink' })).permalink || null; } catch { }
-    await save({ status: 'published', media_id: media || null, permalink: link, posted: new Date().toISOString() }); await free(c); return L; };
+    await save({ status: 'published', media_id: media || null, permalink: link, posted: new Date().toISOString() }); await free(c, a.digest); return L; };
   try {
     const api = await ig.writer(c); if (!api) throw new Error('Instagram juda nahi hai, ya post karne ki permission nahi hai.');
     let s = L.container ? await api.get(L.container, { fields: 'status_code' }).catch(e => { if (was !== 'publishing' && ig.LIMIT.test(e.message)) throw e; return {}; }) : {}; if (L.container && s.status_code === 'PUBLISHED') return await done(api);
     if (was === 'publishing' && s.status_code !== 'FINISHED') { await save({ n, status: 'unclear', why: 'Pichli koshish beech mein ruki. Instagram par dekho ki reel lagi hai ya nahi.' }); return L; }
     await save({ n, status: 'working', why: '' });
     if (s.status_code !== 'FINISHED') {
-      const video = await kv.readBytes(film(c)); if (!video || digest(video, a.caption) !== a.digest) throw new Error('Video ya caption approve ke baad badal gaya. Naya version phir se approve karna hoga.');
+      const video = await kv.readBytes(film(c, a.digest)) || await kv.readBytes(film(c)); if (!video || digest(video, a.caption) !== a.digest) throw new Error('Video ya caption approve ke baad badal gaya. Naya version phir se approve karna hoga.');
       await load(api, video, a.caption, id => save({ container: id })); s = await ready(api, L.container, 55);
       if (s.status_code !== 'FINISHED') throw new Error(s.status_code === 'IN_PROGRESS' ? 'Instagram abhi video taiyaar kar raha hai. 5 minute baad dobara dabao.' : 'Instagram ne video nahi liya. ' + String(s.status || '').slice(0, 160));
     }
@@ -50,6 +51,6 @@ async function go(c, a, person) {
 }
 /* the owner does not want it any more. Taking the next try's lock means a try that starts right now cannot post it. */
 async function stop(c, d) {
-  const L = await ledger(c, d); if (!L || L.status !== 'failed' || !await kv.claim(`${dir(c)}${d.slice(0, 24)}.try${L.n + 1}`)) return false; await kv.writeJson(book(c, d), { ...L, status: 'stopped', at: Date.now() }); await free(c); return true;
+  const L = await ledger(c, d); if (!L || L.status !== 'failed' || !await kv.claim(`${dir(c)}${d.slice(0, 24)}.try${L.n + 1}`)) return false; await kv.writeJson(book(c, d), { ...L, status: 'stopped', at: Date.now() }); await free(c, d); return true;
 }
 module.exports = { hold, free, go, stop, waits, retry, ledger, rehearse, digest, dir, film };
